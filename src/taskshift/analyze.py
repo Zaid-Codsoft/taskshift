@@ -57,7 +57,7 @@ ASYNC_RESULT_NAMES = {
     "celery.AsyncResult",
 }
 RESULT_METHODS = {"get", "ready", "successful", "failed", "wait", "forget", "revoke", "collect"}
-RESULT_ATTRS = {"state", "status", "result", "traceback", "info"}
+RESULT_ATTRS = {"state", "status", "result", "traceback", "info", "task_id", "children", "parent", "date_done"}
 
 # Celery signals and their nearest django.tasks equivalent, if any.
 SIGNAL_MAP = {

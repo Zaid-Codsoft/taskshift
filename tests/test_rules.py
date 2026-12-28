@@ -219,10 +219,10 @@ def test_async_result_and_result_use(project):
     files["proj/celery.py"] = 'from celery import Celery\napp = Celery("p")\n'
     files["a/views.py"] = (
         "from celery.result import AsyncResult\nfrom proj.celery import app\nfrom .tasks import t\n\ndef v(i):\n"
-        "    r = t.delay(1)\n    r.get()\n    AsyncResult(i).state\n    app.AsyncResult(i)\n    return t.delay(2).get()\n"
+        "    r = t.delay(1)\n    r.get()\n    AsyncResult(i).state\n    app.AsyncResult(i)\n    log(r.task_id)\n    return t.delay(2).get()\n"
     )
     r = project(files)
-    assert len(by_code(r.findings, "TS305")) == 4
+    assert len(by_code(r.findings, "TS305")) == 5
     blocked = project(files, target="immediate")
     assert all(f.severity is Severity.BLOCKER for f in by_code(blocked.findings, "TS305"))
 
