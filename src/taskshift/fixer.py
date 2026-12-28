@@ -235,7 +235,7 @@ class _FileTransformer(cst.CSTTransformer):
     def leave_Call(self, original_node: cst.Call, updated_node: cst.Call) -> cst.BaseExpression:
         site = self.calls.get(id(original_node))
         if site is None:
-            return updated_node
+            return self._eager_call(original_node, updated_node)
         func = updated_node.func
         if site.method == "delay" and isinstance(func, cst.Attribute):
             return updated_node.with_changes(func=func.with_changes(attr=cst.Name("enqueue")))
@@ -300,21 +300,28 @@ class _FileTransformer(cst.CSTTransformer):
 
     # -- eager mode in tests ------------------------------------------------------
 
-    def leave_Arg(self, original_node: cst.Arg, updated_node: cst.Arg) -> cst.Arg:
-        if id(original_node) in self.eager:
-            return updated_node.with_changes(
-                keyword=cst.Name("TASKS"),
-                value=cst.parse_expression(_immediate_setting(self.queues)),
-            )
-        return updated_node
+    # Celery tasks may still be left in the project, so the eager setting is
+    # kept and a TASKS setting for django.tasks is added beside it.
 
-    def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
-        if id(original_node) in self.eager:
-            return updated_node.with_changes(
-                targets=[cst.AssignTarget(target=cst.Name("TASKS"))],
-                value=cst.parse_expression(_immediate_setting(self.queues)),
-            )
-        return updated_node
+    def _eager_call(self, original_node: cst.Call, updated_node: cst.Call) -> cst.Call:
+        if not any(id(a) in self.eager for a in original_node.args):
+            return updated_node
+        if any(a.keyword is not None and a.keyword.value == "TASKS" for a in updated_node.args):
+            return updated_node
+        args = list(updated_node.args)
+        last = args[-1]
+        trailing = last.comma
+        args[-1] = last.with_changes(comma=cst.Comma(whitespace_after=cst.SimpleWhitespace(" ")))
+        args.append(_arg(cst.parse_expression(_immediate_setting(self.queues)), "TASKS").with_changes(comma=trailing))
+        return updated_node.with_changes(args=args)
+
+    def leave_SimpleStatementLine(
+        self, original_node: cst.SimpleStatementLine, updated_node: cst.SimpleStatementLine
+    ) -> cst.SimpleStatementLine | cst.FlattenSentinel[cst.BaseStatement]:
+        if not any(id(small) in self.eager for small in original_node.body):
+            return updated_node
+        tasks_line = cst.parse_statement(f"TASKS = {_immediate_setting(self.queues)}\n")
+        return cst.FlattenSentinel([updated_node, tasks_line])
 
 
 def _separator(items: Sequence[cst.CSTNode], first_ws: cst.BaseParenthesizableWhitespace) -> cst.Comma:
@@ -471,9 +478,9 @@ def fix(
         if site.task in ok:
             calls_by_file[id(analysis.file_for_call(site))][id(site.call)] = site
 
-    eager_by_file: dict[int, dict[int, SettingUse]] = defaultdict(dict)
+    eager_by_file: dict[int, dict[int, SettingUse]] = defaultdict(dict)  # filled only if a task moves
     eager_fixable = {(f.path, f.span.line, f.span.column) for f in findings if f.code == "TS501" and f.fixable}
-    for use in analysis.settings:
+    for use in analysis.settings if ok else ():
         span = use.pf.span(use.node)
         if (use.pf.source.relpath, span.line, span.column) in eager_fixable and (
             writable is None or use.pf.source.relpath in writable
@@ -506,6 +513,19 @@ def fix(
         settings_pf = main_settings_file(analysis)
         if settings_pf is not None and writable is not None and settings_pf.source.relpath not in writable:
             settings_pf = None
+    has_tasks_setting = any(not u.pf.source.is_test_settings for u in analysis.tasks_settings)
+    if ok and not has_tasks_setting and settings_pf is None:
+        # Without TASKS, django.tasks runs every task inline in the request.
+        # Moving tasks there would quietly change production behaviour.
+        for name in sorted(ok):
+            result.skipped.setdefault(name, []).append(
+                "no TASKS setting and taskshift cannot add one (no writable settings module found)"
+            )
+        ok = set()
+        result.migrated = []
+        tasks_by_file.clear()
+        calls_by_file.clear()
+        eager_by_file.clear()
 
     for pf in analysis.project.files:
         key = id(pf)

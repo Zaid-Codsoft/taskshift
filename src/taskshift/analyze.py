@@ -155,6 +155,7 @@ class SettingUse:
     node: cst.CSTNode  # the statement or keyword
     value: cst.BaseExpression | None
     form: str  # "module" (NAME = ...), "conf" (app.conf.x = ...), "keyword", "attribute"
+    call: cst.Call | None = None  # for "keyword": the override_settings(...) call
 
 
 @dataclass
@@ -529,7 +530,7 @@ class _UsageCollector(cst.CSTVisitor):
         # override_settings(CELERY_TASK_ALWAYS_EAGER=True) and friends
         for arg in node.args:
             if arg.keyword is not None and arg.keyword.value in EAGER_NAMES:
-                self.a.settings.append(SettingUse(arg.keyword.value, self.pf, arg, arg.value, "keyword"))
+                self.a.settings.append(SettingUse(arg.keyword.value, self.pf, arg, arg.value, "keyword", call=node))
 
     def _direct_call(self, node: cst.Call, func: cst.BaseExpression) -> bool:
         task = self._task_for(func)

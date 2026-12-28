@@ -672,15 +672,20 @@ _rule(
     """
 CELERY_TASK_ALWAYS_EAGER does nothing for django.tasks. Tests that relied on it
 need TASKS pointing at ImmediateBackend (run tasks inline) or DummyBackend
-(record them without running). The fixer changes it in test settings modules
-and in override_settings(...).
+(record them without running). When it moves tasks, the fixer adds such a TASKS
+setting next to the eager one, in test settings modules and in
+override_settings(...), and keeps the eager setting for any task still on
+Celery.
 """,
     """
 @override_settings(CELERY_TASK_ALWAYS_EAGER=True)
 def test_signup(self): ...
 """,
     """
-@override_settings(TASKS={"default": {"BACKEND": "django.tasks.backends.immediate.ImmediateBackend"}})
+@override_settings(
+    CELERY_TASK_ALWAYS_EAGER=True,
+    TASKS={"default": {"BACKEND": "django.tasks.backends.immediate.ImmediateBackend"}},
+)
 def test_signup(self): ...
 """,
 )
@@ -1358,7 +1363,12 @@ class Checker:
         pf = use.pf
         fixable = False
         if use.form == "keyword":
-            fixable = use.name in ("CELERY_TASK_ALWAYS_EAGER", "CELERY_ALWAYS_EAGER") and _is_true(use.value)
+            already = use.call is not None and any(
+                a.keyword is not None and a.keyword.value == "TASKS" for a in use.call.args
+            )
+            fixable = (
+                use.name in ("CELERY_TASK_ALWAYS_EAGER", "CELERY_ALWAYS_EAGER") and _is_true(use.value) and not already
+            )
         elif use.form == "module" and pf.source.is_test_settings:
             has_tasks = any(s.pf is pf for s in self.a.tasks_settings)
             fixable = (

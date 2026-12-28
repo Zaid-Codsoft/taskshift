@@ -55,7 +55,8 @@ Celery, half `django.tasks`.
 | `t.apply_async((a,), {"b": 1}, queue="q", countdown=60)` | `t.using(queue_name="q", run_after=timezone.now() + timedelta(seconds=60)).enqueue(a, b=1)` |
 | `t(a)` (direct call) | `t.call(a)` |
 | no `TASKS` setting | a `TASKS` block for the target backend, and its app in `INSTALLED_APPS` |
-| `override_settings(CELERY_TASK_ALWAYS_EAGER=True)` | `override_settings(TASKS={... ImmediateBackend ...})` |
+| `override_settings(CELERY_TASK_ALWAYS_EAGER=True)` | the same, plus `TASKS={... ImmediateBackend ...}` (the eager setting stays for tasks still on Celery) |
+| no `TASKS` setting and no settings module taskshift can write | nothing moves: without `TASKS`, django.tasks would run every task inline |
 
 Imports are added and unused Celery imports removed. Existing names are never
 shadowed (`from django.tasks import task as django_task` if `task` is taken).

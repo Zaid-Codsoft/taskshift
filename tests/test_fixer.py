@@ -240,7 +240,8 @@ def test_test_settings_eager_replaced(tmp_path):
             "a/tasks.py": "from celery import shared_task\n\n@shared_task\ndef t(): ...\n",
         },
     )
-    assert "CELERY_TASK_ALWAYS_EAGER" not in out["proj/test_settings.py"]
+    # Kept for tasks still on Celery; TASKS added for the moved ones.
+    assert "CELERY_TASK_ALWAYS_EAGER = True\nTASKS = {" in out["proj/test_settings.py"]
     assert "ImmediateBackend" in out["proj/test_settings.py"]
 
 
@@ -383,3 +384,11 @@ def test_queue_not_fixable_when_tasks_is_not_a_literal(tmp_path):
     assert not f.fixable and f.severity.value == "warning"
     outcome = fix(result.analysis, result.all_findings, resolve_target("db"))
     assert outcome.migrated == []
+
+
+def test_nothing_moves_without_a_tasks_setting(tmp_path):
+    write_project(tmp_path, {"a/tasks.py": "from celery import shared_task\n\n@shared_task\ndef t(): ...\n"})
+    result = scan(Config(root=tmp_path), None)
+    outcome = fix(result.analysis, result.all_findings, resolve_target("db"))
+    assert outcome.migrated == [] and outcome.changes == []
+    assert "no TASKS setting" in outcome.skipped["a.tasks.t"][0]

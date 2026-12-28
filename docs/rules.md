@@ -651,7 +651,7 @@ After:
 
 **eager-mode**: Celery eager mode in tests. Severity: warning. Auto-fix: sometimes.
 
-CELERY_TASK_ALWAYS_EAGER does nothing for django.tasks. Tests that relied on it need TASKS pointing at ImmediateBackend (run tasks inline) or DummyBackend (record them without running). The fixer changes it in test settings modules and in override_settings(...).
+CELERY_TASK_ALWAYS_EAGER does nothing for django.tasks. Tests that relied on it need TASKS pointing at ImmediateBackend (run tasks inline) or DummyBackend (record them without running). When it moves tasks, the fixer adds such a TASKS setting next to the eager one, in test settings modules and in override_settings(...), and keeps the eager setting for any task still on Celery.
 
 Before:
 
@@ -663,7 +663,10 @@ def test_signup(self): ...
 After:
 
 ```python
-@override_settings(TASKS={"default": {"BACKEND": "django.tasks.backends.immediate.ImmediateBackend"}})
+@override_settings(
+    CELERY_TASK_ALWAYS_EAGER=True,
+    TASKS={"default": {"BACKEND": "django.tasks.backends.immediate.ImmediateBackend"}},
+)
 def test_signup(self): ...
 ```
 
