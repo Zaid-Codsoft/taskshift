@@ -336,3 +336,50 @@ def test_import_removal_keeps_comments_and_other_names(tmp_path):
     b = out["b/tasks.py"]
     assert "# Third party imports\n" in b and "from celery" not in b
     assert "# Module imports\nfrom a.models import Thing" in b
+
+
+def test_queues_are_added_to_new_tasks_setting(tmp_path):
+    out = run_fix(
+        tmp_path,
+        {
+            "proj/settings.py": "INSTALLED_APPS = ['a']\n",
+            "a/tasks.py": "from celery import shared_task\n\n@shared_task(queue='emails')\ndef t(): ...\n",
+            "a/views.py": "from .tasks import t\n\ndef v():\n    t.apply_async(queue='reports')\n",
+        },
+    )
+    assert '"QUEUES": ["default", "emails", "reports"]' in out["proj/settings.py"]
+
+
+def test_queues_are_added_to_existing_tasks_setting(tmp_path):
+    out = run_fix(
+        tmp_path,
+        {
+            "proj/settings.py": (
+                "INSTALLED_APPS = ['a']\n"
+                "TASKS = {\n    'default': {\n        'BACKEND': 'django_tasks_db.DatabaseBackend',\n    },\n}\n"
+            ),
+            "proj/test_settings.py": (
+                "from .settings import *\n"
+                "TASKS = {'default': {'BACKEND': 'django.tasks.backends.immediate.ImmediateBackend', 'QUEUES': ['default']}}\n"
+            ),
+            "a/tasks.py": "from celery import shared_task\n\n@shared_task(queue='emails')\ndef t(): ...\n",
+        },
+    )
+    assert '"QUEUES": ["default", "emails"]' in out["proj/settings.py"]
+    assert '\'QUEUES\': ["default", "emails"]' in out["proj/test_settings.py"]
+    assert "@task(queue_name=" in out["a/tasks.py"]
+
+
+def test_queue_not_fixable_when_tasks_is_not_a_literal(tmp_path):
+    write_project(
+        tmp_path,
+        {
+            "proj/settings.py": "INSTALLED_APPS = ['a']\nTASKS = build_tasks()\n",
+            "a/tasks.py": "from celery import shared_task\n\n@shared_task(queue='emails')\ndef t(): ...\n",
+        },
+    )
+    result = scan(Config(root=tmp_path), None)
+    (f,) = [f for f in result.all_findings if f.code == "TS102"]
+    assert not f.fixable and f.severity.value == "warning"
+    outcome = fix(result.analysis, result.all_findings, resolve_target("db"))
+    assert outcome.migrated == []

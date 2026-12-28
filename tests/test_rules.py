@@ -331,3 +331,11 @@ def test_async_task_on_target_without_async(project):
     cfg = Config(root=r.config.root, targets={"noasync": {"backend": "x.Y", "supports_defer": True}})
     r2 = scan(cfg, None, target_name="noasync")
     assert "TS107" in codes(r2.findings)
+
+
+def test_direct_call_of_bound_task_needs_a_person(project):
+    files = task_module("@shared_task(bind=True)\ndef t(self, x):\n    return self.request.id\n")
+    files["a/views.py"] = "from .tasks import t\n\ndef v():\n    t(1)\n"
+    r = project(files)
+    (f,) = by_code(r.findings, "TS307")
+    assert f.severity is Severity.WARNING and not f.fixable

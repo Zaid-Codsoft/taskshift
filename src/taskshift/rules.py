@@ -90,8 +90,11 @@ _rule(
     "sometimes",
     "queue= or priority= on the task decorator",
     """
-queue= becomes queue_name=, which the fixer changes. The queue must also be
-listed in the backend's QUEUES option, or django.tasks raises InvalidTask.
+queue= becomes queue_name=. django.tasks only accepts queues listed in the
+backend's QUEUES option (["default"] when unset) and raises InvalidTask when the
+task is defined otherwise, so the fixer also adds each queue to
+TASKS["default"]["QUEUES"]. When TASKS is not a plain dict literal, or the queue
+is not a string literal, this needs a person and is reported as a warning.
 
 priority= is not changed automatically. Celery priorities run 0 to 9 (Redis,
 where 0 is the highest by default) or 0 to 255 (RabbitMQ, where higher is
@@ -537,7 +540,8 @@ _rule(
 A Celery task can be called directly and runs in the current process. A
 django.tasks Task object is not callable: calling it raises TypeError. The
 fixer changes task(...) to task.call(...). For .apply(), use .call() and adapt
-the code that read the EagerResult.
+the code that read the EagerResult. A bound task called directly is a warning:
+.call() passes no context to a takes_context=True task.
 """,
     """
 send_welcome(user.pk)  # runs now, in this process
@@ -746,6 +750,9 @@ class Checker:
         self.ctx = TypeContext(models=analysis.models, classes=analysis.classes)
         self._inferrers: dict[int, Inferrer] = {}
         self._sent_names: set[str] = {u.detail for u in analysis.usages if u.kind == "send_task"}
+        # Fixable findings that need a queue added to TASKS QUEUES; downgraded
+        # at the end if the TASKS setting cannot be edited.
+        self._queue_findings: list[Finding] = []
         # Celery registers a task under name= if given, else under its import path.
         self._by_celery_name: dict[str, str] = {}
         for qname, t in analysis.tasks.items():
@@ -784,23 +791,23 @@ class Checker:
         suggestion: str | None = None,
         path: str | None = None,
         span: Span | None = None,
-    ) -> None:
+    ) -> Finding:
         if span is None:
             span = pf.span(node) if pf is not None and node is not None else Span(1, 1, 1, 1)
         if path is None:
             path = pf.source.relpath if pf is not None else "."
-        self.findings.append(
-            Finding(
-                code=code,
-                severity=severity or RULES[code].severity,
-                message=message,
-                path=path,
-                span=span,
-                task=task,
-                fixable=fixable,
-                suggestion=suggestion,
-            )
+        finding = Finding(
+            code=code,
+            severity=severity or RULES[code].severity,
+            message=message,
+            path=path,
+            span=span,
+            task=task,
+            fixable=fixable,
+            suggestion=suggestion,
         )
+        self.findings.append(finding)
+        return finding
 
     def run(self) -> list[Finding]:
         for task in self.a.tasks.values():
@@ -810,8 +817,20 @@ class Checker:
         self.check_usages()
         self.check_settings()
         self.check_test_fixtures()
+        if self._queue_findings and not self.queues_editable():
+            for f in self._queue_findings:
+                f.severity = W
+                f.fixable = False
+                f.message += " (TASKS is not a plain dict literal, so taskshift cannot add the queue to QUEUES)"
         self.findings.sort(key=Finding.sort_key)
         return self.findings
+
+    def queues_editable(self) -> bool:
+        """Whether taskshift fix can make TASKS QUEUES list a new queue."""
+        production = [u for u in self.a.tasks_settings if not u.pf.source.is_test_settings]
+        if not production:
+            return main_settings_file(self.a) is not None  # the fixer writes TASKS itself
+        return all(isinstance(u.value, cst.Dict) for u in production)
 
     # -- definitions ----------------------------------------------------------
 
@@ -840,14 +859,28 @@ class Checker:
         handled = {"bind", "queue", "priority", "name", "base"}
         for key, value in task.options.items():
             if key == "queue":
-                self.add(
-                    "TS102",
-                    f"queue={pf.code(value)} becomes queue_name=; list the queue in the backend's QUEUES",
-                    pf,
-                    value,
-                    task=name,
-                    fixable=True,
-                )
+                literal = _literal_str(value)
+                if literal is None:
+                    self.add(
+                        "TS102",
+                        f"queue={pf.code(value)} is not a string literal: django.tasks only accepts queues "
+                        "listed in TASKS QUEUES, so add it there by hand",
+                        pf,
+                        value,
+                        severity=W,
+                        task=name,
+                    )
+                else:
+                    finding = self.add(
+                        "TS102",
+                        f"queue={pf.code(value)} becomes queue_name=; taskshift fix also lists it in TASKS QUEUES",
+                        pf,
+                        value,
+                        task=name,
+                        fixable=True,
+                    )
+                    if literal != "default":
+                        self._queue_findings.append(finding)
             elif key == "priority":
                 if not self.target.supports_priority:
                     self.add(
@@ -868,7 +901,7 @@ class Checker:
                         task=name,
                     )
             elif key == "name":
-                literal = value.evaluated_value if isinstance(value, cst.SimpleString) else None
+                literal = _literal_str(value)
                 if literal is not None and literal in self._sent_names:
                     self.add(
                         "TS109",
@@ -1056,6 +1089,16 @@ class Checker:
                 severity=W,
                 task=name,
             )
+        elif method == "direct" and task.bound:
+            self.add(
+                "TS307",
+                f"{task.name}(...) calls a bound task directly; under takes_context=True, {task.name}.call(...) "
+                "passes no context, so call the function body some other way",
+                pf,
+                call.func,
+                severity=W,
+                task=name,
+            )
         elif method == "direct":
             self.add(
                 "TS307",
@@ -1084,7 +1127,15 @@ class Checker:
             problems.append("*args/**kwargs passed to apply_async")
         if len(positional) > 2:
             problems.append("more than two positional arguments")
+        queue_findings: list[cst.Arg] = []
         for key, arg in keywords.items():
+            if key == "queue":
+                literal = _literal_str(arg.value)
+                if literal is None:
+                    problems.append("queue= that is not a string literal")
+                elif literal != "default":
+                    queue_findings.append(arg)
+                continue
             if key in APPLY_ASYNC_FIXABLE:
                 continue
             if key in APPLY_ASYNC_CALLBACKS:
@@ -1148,7 +1199,7 @@ class Checker:
                         fixable=not problems,
                     )
         fixable = not problems
-        self.add(
+        summary = self.add(
             "TS302",
             f"{task.name}.apply_async() becomes {task.name}.using(...).enqueue(...)"
             if fixable
@@ -1159,6 +1210,8 @@ class Checker:
             task=name,
             fixable=fixable,
         )
+        if fixable and queue_findings:
+            self._queue_findings.append(summary)
 
     def _check_arguments(self, site: CallSite, pf: ParsedFile) -> None:
         inf = self.inferrer(pf)
@@ -1445,6 +1498,13 @@ def main_settings_file(analysis: Analysis) -> ParsedFile | None:
         return (has_apps, order.get(name, 5), pf.source.relpath)
 
     return sorted(candidates, key=rank)[0]
+
+
+def _literal_str(node: cst.BaseExpression) -> str | None:
+    if isinstance(node, cst.SimpleString | cst.ConcatenatedString):
+        value = node.evaluated_value
+        return value if isinstance(value, str) else None
+    return None
 
 
 def _is_true(node: cst.BaseExpression | None) -> bool:

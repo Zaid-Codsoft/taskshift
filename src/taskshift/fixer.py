@@ -148,8 +148,10 @@ class _FileTransformer(cst.CSTTransformer):
         calls: dict[int, CallSite],
         names: _Names,
         eager: dict[int, SettingUse],
+        queues: set[str] | None = None,
     ) -> None:
         super().__init__()
+        self.queues = queues or set()
         self.pf = pf
         self.tasks_by_func = tasks
         self.calls = calls
@@ -302,7 +304,7 @@ class _FileTransformer(cst.CSTTransformer):
         if id(original_node) in self.eager:
             return updated_node.with_changes(
                 keyword=cst.Name("TASKS"),
-                value=cst.parse_expression(f'{{"default": {{"BACKEND": "{IMMEDIATE}"}}}}'),
+                value=cst.parse_expression(_immediate_setting(self.queues)),
             )
         return updated_node
 
@@ -310,23 +312,109 @@ class _FileTransformer(cst.CSTTransformer):
         if id(original_node) in self.eager:
             return updated_node.with_changes(
                 targets=[cst.AssignTarget(target=cst.Name("TASKS"))],
-                value=cst.parse_expression(f'{{"default": {{"BACKEND": "{IMMEDIATE}"}}}}'),
+                value=cst.parse_expression(_immediate_setting(self.queues)),
             )
         return updated_node
 
 
-def _tasks_block(target: Target) -> str:
+def _separator(items: Sequence[cst.CSTNode], first_ws: cst.BaseParenthesizableWhitespace) -> cst.Comma:
+    """The comma to put between an existing last item and a new one.
+
+    Copies the layout already used between items; for a single item, uses the
+    whitespace after the opening bracket, so a one-item-per-line literal stays
+    one item per line.
+    """
+    if len(items) >= 2:
+        comma = getattr(items[-2], "comma", None)
+        if isinstance(comma, cst.Comma):
+            return comma
+    if isinstance(first_ws, cst.ParenthesizedWhitespace):
+        return cst.Comma(whitespace_after=first_ws)
+    return cst.Comma(whitespace_after=cst.SimpleWhitespace(" "))
+
+
+def _queue_list(queues: set[str]) -> list[str]:
+    return ["default", *sorted(q for q in queues if q != "default")]
+
+
+def _tasks_block(target: Target, queues: set[str]) -> str:
     lines = [
         "",
         "# django.tasks backend (added by taskshift).",
         "TASKS = {",
         '    "default": {',
         f'        "BACKEND": "{target.backend_path}",',
-        "    },",
-        "}",
-        "",
     ]
+    if queues - {"default"}:
+        names = ", ".join(f'"{q}"' for q in _queue_list(queues))
+        lines.append(f'        "QUEUES": [{names}],')
+    lines += ["    },", "}", ""]
     return "\n".join(lines)
+
+
+def _immediate_setting(queues: set[str]) -> str:
+    if queues - {"default"}:
+        names = ", ".join(f'"{q}"' for q in _queue_list(queues))
+        return f'{{"default": {{"BACKEND": "{IMMEDIATE}", "QUEUES": [{names}]}}}}'
+    return f'{{"default": {{"BACKEND": "{IMMEDIATE}"}}}}'
+
+
+def ensure_queues(tree: cst.Module, queues: set[str]) -> cst.Module:
+    """Make TASKS["default"]["QUEUES"] list every queue the moved tasks use.
+
+    django.tasks only accepts queue names listed in the backend's QUEUES
+    (["default"] when unset), and checks it when the task is defined.
+    """
+    wanted = _queue_list(queues)
+
+    class T(cst.CSTTransformer):
+        def leave_Assign(self, original_node: cst.Assign, updated_node: cst.Assign) -> cst.Assign:
+            if not any(isinstance(t.target, cst.Name) and t.target.value == "TASKS" for t in updated_node.targets):
+                return updated_node
+            value = updated_node.value
+            if not isinstance(value, cst.Dict):
+                return updated_node
+            elements = list(value.elements)
+            for i, el in enumerate(elements):
+                if not (
+                    isinstance(el, cst.DictElement)
+                    and isinstance(el.key, cst.SimpleString)
+                    and el.key.evaluated_value == "default"
+                    and isinstance(el.value, cst.Dict)
+                ):
+                    continue
+                inner = list(el.value.elements)
+                for j, item in enumerate(inner):
+                    if (
+                        isinstance(item, cst.DictElement)
+                        and isinstance(item.key, cst.SimpleString)
+                        and item.key.evaluated_value == "QUEUES"
+                        and isinstance(item.value, cst.List | cst.Tuple)
+                    ):
+                        have = [
+                            v
+                            for e in item.value.elements
+                            if isinstance(e.value, cst.SimpleString) and isinstance(v := e.value.evaluated_value, str)
+                        ]
+                        missing = [q for q in wanted if q not in have]
+                        if missing:
+                            names = ", ".join(f'"{q}"' for q in [*have, *missing])
+                            inner[j] = item.with_changes(value=cst.parse_expression(f"[{names}]"))
+                        break
+                else:
+                    names = ", ".join(f'"{q}"' for q in wanted)
+                    new_item = cst.DictElement(
+                        key=cst.SimpleString('"QUEUES"'), value=cst.parse_expression(f"[{names}]")
+                    )
+                    if inner:
+                        last = inner[-1]
+                        new_item = new_item.with_changes(comma=last.comma)
+                        inner[-1] = last.with_changes(comma=_separator(inner, el.value.lbrace.whitespace_after))
+                    inner.append(new_item)
+                elements[i] = el.with_changes(value=el.value.with_changes(elements=inner))
+            return updated_node.with_changes(value=value.with_changes(elements=elements))
+
+    return tree.visit(T())
 
 
 def _add_installed_app(tree: cst.Module, app: str) -> tuple[cst.Module, bool]:
@@ -351,12 +439,10 @@ def _add_installed_app(tree: cst.Module, app: str) -> tuple[cst.Module, bool]:
                     return updated_node
             elements = list(value.elements)
             last = elements[-1]
-            if len(elements) >= 2 and isinstance(elements[-2].comma, cst.Comma):
-                between = elements[-2].comma  # keeps one-item-per-line layout
-            else:
-                between = cst.Comma(whitespace_after=cst.SimpleWhitespace(" "))
+            opening = value.lbracket if isinstance(value, cst.List) else value.lpar[0] if value.lpar else None
+            first_ws = opening.whitespace_after if opening is not None else cst.SimpleWhitespace("")
             trailing = last.comma
-            elements[-1] = last.with_changes(comma=between)
+            elements[-1] = last.with_changes(comma=_separator(elements, first_ws))
             elements.append(cst.Element(value=cst.SimpleString(f'"{app}"'), comma=trailing))
             done = True
             return updated_node.with_changes(value=value.with_changes(elements=elements))
@@ -394,6 +480,27 @@ def fix(
         ):
             eager_by_file[id(use.pf)][id(use.node)] = use
 
+    queues: set[str] = set()
+    for name in ok:
+        value = analysis.tasks[name].options.get("queue")
+        if isinstance(value, cst.SimpleString) and isinstance(value.evaluated_value, str):
+            queues.add(value.evaluated_value)
+    for site in analysis.calls:
+        if site.task in ok and site.method == "apply_async":
+            for arg in site.call.args:
+                if (
+                    arg.keyword is not None
+                    and arg.keyword.value == "queue"
+                    and isinstance(arg.value, cst.SimpleString)
+                    and isinstance(arg.value.evaluated_value, str)
+                ):
+                    queues.add(arg.value.evaluated_value)
+    queue_files: set[int] = set()
+    if queues - {"default"}:
+        for use in analysis.tasks_settings:
+            if isinstance(use.value, cst.Dict) and (writable is None or use.pf.source.relpath in writable):
+                queue_files.add(id(use.pf))
+
     settings_pf: ParsedFile | None = None
     if any(f.code == "TS401" and f.fixable for f in findings) and ok:
         settings_pf = main_settings_file(analysis)
@@ -405,11 +512,12 @@ def fix(
         tasks = tasks_by_file.get(key, {})
         calls = calls_by_file.get(key, {})
         eager = eager_by_file.get(key, {})
-        if not tasks and not calls and not eager and pf is not settings_pf:
+        edit_queues = key in queue_files
+        if not tasks and not calls and not eager and pf is not settings_pf and not edit_queues:
             continue
         try:
             after = run_with_large_stack(
-                functools.partial(_fix_file, pf, tasks, calls, eager, target, pf is settings_pf)
+                functools.partial(_fix_file, pf, tasks, calls, eager, target, pf is settings_pf, queues, edit_queues)
             )
         except Exception as exc:  # a fixer bug must not write a broken file
             result.errors.append(f"{pf.source.relpath}: could not rewrite ({type(exc).__name__}: {exc})")
@@ -426,14 +534,19 @@ def _fix_file(
     eager: dict[int, SettingUse],
     target: Target,
     add_tasks_setting: bool,
+    queues: set[str] | None = None,
+    edit_queues: bool = False,
 ) -> str:
+    queues = queues or set()
     context = CodemodContext(full_module_name=pf.source.module, full_package_name=pf.source.package)
     names = _Names(pf, context)
-    transformer = _FileTransformer(pf, tasks, calls, names, eager)
+    transformer = _FileTransformer(pf, tasks, calls, names, eager, queues)
     tree = pf.wrapper.visit(transformer)
     if transformer.removals:
         tree = remove_unused_imports(tree, transformer.removals, pf.source.package)
     tree = AddImportsVisitor(context).transform_module(tree)
+    if edit_queues:
+        tree = ensure_queues(tree, queues)
     code = tree.code
     if add_tasks_setting:
         if target.installed_app:
@@ -441,7 +554,7 @@ def _fix_file(
             code = tree2.code
             if not added:
                 code = code.rstrip("\n") + f'\n\n# Add "{target.installed_app}" to INSTALLED_APPS for this backend.\n'
-        code = code.rstrip("\n") + "\n" + _tasks_block(target)
+        code = code.rstrip("\n") + "\n" + _tasks_block(target, queues)
     # The result must still parse; if it does not, keep the file as it was.
     cst.parse_module(code)
     return code

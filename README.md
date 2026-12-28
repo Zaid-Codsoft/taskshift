@@ -49,7 +49,7 @@ Celery, half `django.tasks`.
 | Before | After |
 |---|---|
 | `@shared_task` / `@app.task` | `@task` (from `django.tasks`) |
-| `@shared_task(queue="emails")` | `@task(queue_name="emails")` |
+| `@shared_task(queue="emails")` | `@task(queue_name="emails")`, and `"emails"` added to `TASKS["default"]["QUEUES"]` |
 | `@shared_task(bind=True)` with `self.request.id` / `self.request.retries` | `@task(takes_context=True)` with `context.task_result.id` / `(context.attempt - 1)` |
 | `t.delay(a, b=1)` | `t.enqueue(a, b=1)` |
 | `t.apply_async((a,), {"b": 1}, queue="q", countdown=60)` | `t.using(queue_name="q", run_after=timezone.now() + timedelta(seconds=60)).enqueue(a, b=1)` |
@@ -61,6 +61,10 @@ Imports are added and unused Celery imports removed. Existing names are never
 shadowed (`from django.tasks import task as django_task` if `task` is taken).
 The rewritten code was run on Django 6.0 with the immediate and dummy backends as
 part of the test suite. Run your formatter and import sorter afterwards.
+
+`check` and `report` read a large project without keeping it in memory: on
+the 16-project test corpus the largest (PostHog, about 28,000 Python files)
+takes about 10 minutes and under 1 GB. `fix` keeps the files it may rewrite.
 
 ## Rules
 

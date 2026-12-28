@@ -49,7 +49,7 @@ FILES = {
             return a + b
 
 
-        @shared_task(queue="default", ignore_result=True)
+        @shared_task(queue="emails", ignore_result=True)
         def hello(name="x"):
             CALLS.append(("hello", name))
 
@@ -67,7 +67,7 @@ FILES = {
         def run(when):
             add.delay(1, b=2)
             add.apply_async((3,), {"b": 4})
-            hello.apply_async(kwargs={"name": "sam"}, queue="default")
+            hello.apply_async(kwargs={"name": "sam"}, queue="emails")
             bound.delay(5)
             direct = add(10, 20)
             via_module = tasks.add(1, 1)
@@ -87,7 +87,10 @@ RUNNER = textwrap.dedent(
     from django.test.utils import override_settings
     from django.utils import timezone
 
-    with override_settings(TASKS={"default": {"BACKEND": sys.argv[2]}}):
+    from django.conf import settings
+    configured = dict(settings.TASKS["default"])  # keeps the QUEUES taskshift wrote
+    configured["BACKEND"] = sys.argv[2]
+    with override_settings(TASKS={"default": configured}):
         from django.tasks import default_task_backend
         from app import tasks, views
         direct = views.run(timezone.now() + datetime.timedelta(hours=1))
@@ -117,6 +120,7 @@ def _fixed_project(root: Path) -> Path:
     outcome = fix(result.analysis, result.all_findings, result.target)
     assert sorted(outcome.migrated) == ["app.tasks.add", "app.tasks.bound", "app.tasks.hello"]
     write_changes(outcome)
+    assert '"QUEUES": ["default", "emails"]' in (root / "proj" / "settings.py").read_text()
     return root
 
 
@@ -143,6 +147,7 @@ def test_rewritten_code_runs_on_dummy_backend(tmp_path):
     assert out["direct"] == [30, 2]
     names = [r[0] for r in out["results"]]
     assert names == ["add", "add", "hello", "bound", "add", "add"]
+    assert out["results"][2][3] == "emails"
     assert [r[2] for r in out["results"]] == [False, False, False, False, True, True]
 
 

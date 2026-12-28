@@ -75,7 +75,7 @@ def send_welcome(user_id):
 
 **queue-and-priority-options**: queue= or priority= on the task decorator. Severity: info. Auto-fix: sometimes.
 
-queue= becomes queue_name=, which the fixer changes. The queue must also be listed in the backend's QUEUES option, or django.tasks raises InvalidTask.  priority= is not changed automatically. Celery priorities run 0 to 9 (Redis, where 0 is the highest by default) or 0 to 255 (RabbitMQ, where higher is sooner). django.tasks priorities run -100 to 100 and larger runs sooner, and the backend must support priorities at all. Pick the new value by hand.
+queue= becomes queue_name=. django.tasks only accepts queues listed in the backend's QUEUES option (["default"] when unset) and raises InvalidTask when the task is defined otherwise, so the fixer also adds each queue to TASKS["default"]["QUEUES"]. When TASKS is not a plain dict literal, or the queue is not a string literal, this needs a person and is reported as a warning.  priority= is not changed automatically. Celery priorities run 0 to 9 (Redis, where 0 is the highest by default) or 0 to 255 (RabbitMQ, where higher is sooner). django.tasks priorities run -100 to 100 and larger runs sooner, and the backend must support priorities at all. Pick the new value by hand.
 
 Before:
 
@@ -515,7 +515,7 @@ charge.enqueue(order.pk)
 
 **direct-call**: Task called like a function. Severity: info. Auto-fix: yes.
 
-A Celery task can be called directly and runs in the current process. A django.tasks Task object is not callable: calling it raises TypeError. The fixer changes task(...) to task.call(...). For .apply(), use .call() and adapt the code that read the EagerResult.
+A Celery task can be called directly and runs in the current process. A django.tasks Task object is not callable: calling it raises TypeError. The fixer changes task(...) to task.call(...). For .apply(), use .call() and adapt the code that read the EagerResult. A bound task called directly is a warning: .call() passes no context to a takes_context=True task.
 
 Before:
 
