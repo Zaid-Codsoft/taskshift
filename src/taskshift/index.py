@@ -17,7 +17,7 @@ from taskshift._parse import run_with_large_stack
 from taskshift.models import SourceFile
 
 TASK_DECORATOR_TAILS = {"task", "shared_task"}
-ALWAYS_INTERESTING = ("celery", "django.tasks", "django_tasks", "TASKS")
+INTERESTING_RE = re.compile(r"django\.tasks|django_tasks|\bTASKS\b")
 
 
 @dataclass
@@ -71,9 +71,9 @@ def index_file(source: SourceFile, facts: Facts) -> None:
             base = f"builtins.{head}" if head in ("object",) else f"{module}.{head}"
         return f"{base}.{rest}" if rest else base
 
-    imported: set[str] = set()
     for stmt in tree.body:
         _index_statement(stmt, source, facts, local, qualify, module)
+    imported: set[str] = set()
     for walked in ast.walk(tree):
         if isinstance(walked, ast.Import):
             imported.update(alias.name for alias in walked.names)
@@ -82,6 +82,14 @@ def index_file(source: SourceFile, facts: Facts) -> None:
             if base:
                 imported.add(base)
                 imported.update(f"{base}.{alias.name}" for alias in walked.names if alias.name != "*")
+        elif isinstance(walked, ast.FunctionDef | ast.AsyncFunctionDef):
+            for dec in walked.decorator_list:
+                target = dec.func if isinstance(dec, ast.Call) else dec
+                dotted = _dotted(target)
+                if dotted and dotted.rsplit(".", 1)[-1] in TASK_DECORATOR_TAILS:
+                    facts.task_names.add(walked.name)
+                    facts.task_files.add(source.relpath)
+                    break
     facts.imports[source.relpath] = imported
     if any(t == "celery" or t.startswith("celery.") for t in imported):
         facts.celery_modules.add(module)
@@ -91,14 +99,6 @@ def index_file(source: SourceFile, facts: Facts) -> None:
             for d in stmt.decorator_list
         ):
             facts.task_qualnames.add(f"{module}.{stmt.name}")
-    for walked in ast.walk(tree):
-        if isinstance(walked, ast.FunctionDef | ast.AsyncFunctionDef):
-            for dec in walked.decorator_list:
-                target = dec.func if isinstance(dec, ast.Call) else dec
-                dotted = _dotted(target)
-                if dotted and dotted.rsplit(".", 1)[-1] in TASK_DECORATOR_TAILS:
-                    facts.task_names.add(walked.name)
-                    facts.task_files.add(source.relpath)
 
 
 def _index_statement(node, source, facts, local, qualify, module) -> None:  # type: ignore[no-untyped-def]
@@ -159,46 +159,76 @@ def resolve_alias(facts: Facts, name: str) -> str:
 
 
 def task_modules(facts: Facts) -> set[str]:
-    """Every module that defines a task, and every package above it."""
-    out: set[str] = set()
-    for qname in facts.task_qualnames:
-        parts = qname.split(".")[:-1]
-        for i in range(1, len(parts) + 1):
-            out.add(".".join(parts[:i]))
-    return out
+    """Every module that defines a task."""
+    return {qname.rpartition(".")[0] for qname in facts.task_qualnames}
 
 
 def needs_full_analysis(
     source: SourceFile,
     facts: Facts,
     modules: set[str],
-    task_name_re: re.Pattern[str] | None,
 ) -> bool:
     """Whether a file can hold anything the libcst analysis looks for."""
     text = source.text
     if source.is_settings or source.relpath in facts.task_files:
         return True
-    if any(word in text for word in ALWAYS_INTERESTING) or "celery" in text.lower():
+    if INTERESTING_RE.search(text) or "celery" in text.lower():
         return True
-    if task_name_re is None or not task_name_re.search(text):
+    if not facts.task_names:
         return False
-    # It mentions a task name. A mock target string ("app.tasks.send.delay")
-    # or a .delay()/.apply_async() call is worth a parse on its own.
-    if "delay" in text or "apply_async" in text:
+    words = set(IDENTIFIER_RE.findall(text))
+    if words.isdisjoint(facts.task_names):
+        return False
+    # name.delay(...), name.apply_async(...), or a mock target "x.name.delay".
+    if not facts.task_names.isdisjoint(METHOD_CALL_RE.findall(text)):
         return True
-    # Otherwise only if it can reach a task: by importing it, its module, or a
-    # package above that module.
-    for target in facts.imports.get(source.relpath, ()):
+    # A direct call or other use: only if the file imports the task or its module.
+    imports = facts.imports.get(source.relpath)
+    if imports is None:
+        imports = imports_of(source)
+    for target in imports:
         resolved = resolve_alias(facts, target)
         if resolved in facts.task_qualnames or target in modules or resolved in modules:
-            return True
-        if resolved.rsplit(".", 1)[0] in modules and resolved in facts.task_qualnames:
             return True
     return False
 
 
-def task_name_pattern(names: set[str]) -> re.Pattern[str] | None:
-    if not names:
-        return None
-    alternatives = "|".join(sorted((re.escape(n) for n in names), key=len, reverse=True))
-    return re.compile(rf"\b(?:{alternatives})\b")
+def imports_of(source: SourceFile) -> set[str]:
+    """Imported targets of a file the index pass skipped."""
+    try:
+        tree = run_with_large_stack(lambda: ast.parse(source.text, filename=source.relpath))
+    except (SyntaxError, RecursionError, MemoryError, ValueError):
+        return set()
+    return _imports(source, tree)
+
+
+def _imports(source: SourceFile, tree: ast.Module) -> set[str]:
+    imported: set[str] = set()
+    for walked in ast.walk(tree):
+        if isinstance(walked, ast.Import):
+            imported.update(alias.name for alias in walked.names)
+        elif isinstance(walked, ast.ImportFrom):
+            base = _resolve_relative(source, walked.module, walked.level or 0)
+            if base:
+                imported.add(base)
+                imported.update(f"{base}.{alias.name}" for alias in walked.names if alias.name != "*")
+    return imported
+
+
+def worth_indexing(source: SourceFile) -> bool:
+    """Whether a file can add a fact the analysis needs.
+
+    Facts are task names (a decorator ending in "task"), Celery apps, model
+    classes and re-exports from package __init__ files. Anything else is
+    skipped, which keeps the first pass fast on very large projects.
+    """
+    if source.relpath.endswith("__init__.py"):
+        return True
+    text = source.text
+    return "task" in text or "celery" in text.lower() or "Model" in text or "models" in text
+
+
+IDENTIFIER_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+METHOD_CALL_RE = re.compile(
+    r"([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*(?:delay|apply_async|s|si|signature|map|starmap|chunks|apply|enqueue|aenqueue|using)\b"
+)

@@ -16,7 +16,6 @@ from conftest import write_project
 from taskshift.config import Config
 from taskshift.engine import scan
 from taskshift.fixer import fix, write_changes
-from taskshift.targets import resolve_target
 
 django = pytest.importorskip("django")
 if int(django.VERSION[0]) < 6:  # pragma: no cover
@@ -106,8 +105,16 @@ def _fixed_project(root: Path) -> Path:
     write_project(root, {k: textwrap.dedent(v) for k, v in FILES.items()})
     (root / "proj" / "celery.py").unlink()  # Celery is not needed once every task moved
     (root / "proj" / "celery.py").write_text("app = None\n", encoding="utf-8")
-    result = scan(Config(root=root), None)
-    outcome = fix(result.analysis, result.all_findings, resolve_target("db"))
+    # A target that needs no extra package, so the test only needs Django.
+    dummy = {
+        "backend": "django.tasks.backends.dummy.DummyBackend",
+        "supports_defer": True,
+        "supports_priority": True,
+        "supports_get_result": False,
+        "supports_async_task": True,
+    }
+    result = scan(Config(root=root, targets={"dummy": dummy}), None, target_name="dummy")
+    outcome = fix(result.analysis, result.all_findings, result.target)
     assert sorted(outcome.migrated) == ["app.tasks.add", "app.tasks.bound", "app.tasks.hello"]
     write_changes(outcome)
     return root

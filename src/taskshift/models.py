@@ -109,6 +109,8 @@ class SourceFile:
     text: str
     tree: cst.Module | None = None
     error: str | None = None
+    # Set from the file's text: whether it looks like a Django settings module.
+    settings_content: bool | None = None
 
     @property
     def is_test(self) -> bool:
@@ -128,7 +130,7 @@ class SourceFile:
         return self.is_test or "test" in parts[-1] or any(p in ("test", "tests", "testing") for p in parts[:-1])
 
     @property
-    def is_settings(self) -> bool:
+    def named_like_settings(self) -> bool:
         parts = self.relpath.lower().split("/")
         name = parts[-1]
         return (
@@ -136,3 +138,8 @@ class SourceFile:
             or (len(parts) >= 2 and parts[-2] == "settings")
             or name.endswith("_settings.py")
         )
+
+    @property
+    def is_settings(self) -> bool:
+        """Named like a settings module and, once read, assigning settings."""
+        return self.named_like_settings and self.settings_content is not False

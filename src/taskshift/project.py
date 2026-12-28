@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import re
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,7 +23,13 @@ from libcst.metadata import (
 )
 
 from taskshift._parse import run_with_large_stack
-from taskshift.index import Facts, index_file, needs_full_analysis, task_modules, task_name_pattern
+from taskshift.index import (
+    Facts,
+    index_file,
+    needs_full_analysis,
+    task_modules,
+    worth_indexing,
+)
 from taskshift.models import SourceFile, Span
 
 DEFAULT_EXCLUDED_DIRS = frozenset(
@@ -50,6 +57,12 @@ DEFAULT_EXCLUDED_DIRS = frozenset(
 )
 
 PROVIDERS = (PositionProvider, ScopeProvider)
+
+# A Django settings module assigns at least one of these at module level.
+SETTINGS_RE = re.compile(
+    r"^(?:INSTALLED_APPS|DATABASES|MIDDLEWARE|SECRET_KEY|ROOT_URLCONF|TASKS|CELERY_\w+|BROKER_URL)\s*[+:]?=",
+    re.MULTILINE,
+)
 
 
 @dataclass
@@ -232,6 +245,12 @@ def load_project(root: Path, paths: Iterable[Path] | None = None, exclude: Itera
             project.errors.append(SourceFile(path, rel, module, package, "", error=f"cannot read: {exc}"))
             continue
         source = SourceFile(path=path, relpath=rel, module=module, package=package, text=text)
+        if source.named_like_settings:
+            source.settings_content = bool(SETTINGS_RE.search(text))
+        if not (source.is_settings or worth_indexing(source)):
+            source.text = ""
+            candidates.append(source)
+            continue
         try:
             index_file(source, facts)
         except (SyntaxError, RecursionError, MemoryError, ValueError) as exc:
@@ -241,7 +260,6 @@ def load_project(root: Path, paths: Iterable[Path] | None = None, exclude: Itera
         source.text = ""  # read again below only if the file is selected
         candidates.append(source)
     project.facts = facts
-    pattern = task_name_pattern(facts.task_names)
     modules = task_modules(facts)
     for source in candidates:
         try:
@@ -250,7 +268,7 @@ def load_project(root: Path, paths: Iterable[Path] | None = None, exclude: Itera
             source.error = f"cannot read: {exc}"
             project.errors.append(source)
             continue
-        if needs_full_analysis(source, facts, modules, pattern):
+        if needs_full_analysis(source, facts, modules):
             project.pending.append(source)
         else:
             source.text = ""
