@@ -15,6 +15,7 @@ from taskshift.analyze import (
     WORKER_OPTIONS,
     Analysis,
     SettingUse,
+    Usage,
 )
 from taskshift.inference import (
     CODE_FOR_TAG,
@@ -1203,65 +1204,67 @@ class Checker:
     # -- other usage ----------------------------------------------------------
 
     def check_usages(self) -> None:
-        apps_reported: set[str] = set()
         for use in self.a.usages:
-            pf = use.pf
-            if use.kind == "canvas":
-                self.add("TS304", f"Celery {use.detail}() has no django.tasks equivalent", pf, use.node)
-            elif use.kind == "send_task":
-                detail = f" {use.detail!r}" if use.detail else ""
-                self.add(
-                    "TS306",
-                    f"send_task{detail} dispatches by name; import the task and enqueue it",
-                    pf,
-                    use.node,
-                    task=self.task_by_celery_name(use.detail),
-                )
-            elif use.kind in ("async_result", "result_use"):
-                sev = W if self.target.supports_get_result else B
-                if use.kind == "async_result":
-                    msg = f"Celery {use.detail} becomes TaskResult / task.get_result(id)"
-                elif use.detail == "get":
-                    msg = "result.get() blocks for the result; django.tasks has no blocking get: poll result.refresh() and result.status"
-                else:
-                    msg = f"result.{use.detail} is Celery's AsyncResult API; django.tasks' TaskResult has status, return_value, errors, refresh()"
-                if not self.target.supports_get_result:
-                    msg += f" (the {self.target.name} target cannot look results up)"
-                self.add("TS305", msg, pf, use.node, severity=sev, task=use.task)
-            elif use.kind == "signal":
-                mapped = SIGNAL_MAP.get(use.detail)
-                suggestion = f"use django.tasks.signals.{mapped}" if mapped else None
-                msg = f"Celery signal {use.detail} does not fire for django.tasks"
-                msg += f"; nearest: {mapped}" if mapped else "; no equivalent"
-                self.add("TS403", msg, pf, use.node, suggestion=suggestion)
-            elif use.kind == "periodic":
-                what = f" for {self.a.tasks[use.task].name}" if use.task else ""
-                self.add(
-                    "TS402",
-                    f"add_periodic_task(){what} schedules with Celery beat; django.tasks has no scheduler",
-                    pf,
-                    use.node,
-                    task=use.task,
-                )
-            elif use.kind == "class_task":
-                self.add(
-                    "TS108",
-                    f"class {use.detail} derives from celery.Task; django.tasks has no task classes",
-                    pf,
-                    use.node,
-                )
-            elif use.kind == "patch":
-                self.add(
-                    "TS502",
-                    f"mock of {use.detail}: Task objects are frozen, so patching enqueue fails; use DummyBackend",
-                    pf,
-                    use.node,
-                    task=use.task,
-                )
+            self.check_usage(use)
+        self.check_apps()
+
+    def check_usage(self, use: Usage) -> None:
+        pf = use.pf
+        if use.kind == "canvas":
+            self.add("TS304", f"Celery {use.detail}() has no django.tasks equivalent", pf, use.node)
+        elif use.kind == "send_task":
+            detail = f" {use.detail!r}" if use.detail else ""
+            self.add(
+                "TS306",
+                f"send_task{detail} dispatches by name; import the task and enqueue it",
+                pf,
+                use.node,
+                task=self.task_by_celery_name(use.detail),
+            )
+        elif use.kind in ("async_result", "result_use"):
+            sev = W if self.target.supports_get_result else B
+            if use.kind == "async_result":
+                msg = f"Celery {use.detail} becomes TaskResult / task.get_result(id)"
+            elif use.detail == "get":
+                msg = "result.get() blocks for the result; django.tasks has no blocking get: poll result.refresh() and result.status"
+            else:
+                msg = f"result.{use.detail} is Celery's AsyncResult API; django.tasks' TaskResult has status, return_value, errors, refresh()"
+            if not self.target.supports_get_result:
+                msg += f" (the {self.target.name} target cannot look results up)"
+            self.add("TS305", msg, pf, use.node, severity=sev, task=use.task)
+        elif use.kind == "signal":
+            mapped = SIGNAL_MAP.get(use.detail)
+            suggestion = f"use django.tasks.signals.{mapped}" if mapped else None
+            msg = f"Celery signal {use.detail} does not fire for django.tasks"
+            msg += f"; nearest: {mapped}" if mapped else "; no equivalent"
+            self.add("TS403", msg, pf, use.node, suggestion=suggestion)
+        elif use.kind == "periodic":
+            what = f" for {self.a.tasks[use.task].name}" if use.task else ""
+            self.add(
+                "TS402",
+                f"add_periodic_task(){what} schedules with Celery beat; django.tasks has no scheduler",
+                pf,
+                use.node,
+                task=use.task,
+            )
+        elif use.kind == "class_task":
+            self.add(
+                "TS108",
+                f"class {use.detail} derives from celery.Task; django.tasks has no task classes",
+                pf,
+                use.node,
+            )
+        elif use.kind == "patch":
+            self.add(
+                "TS502",
+                f"mock of {use.detail}: Task objects are frozen, so patching enqueue fails; use DummyBackend",
+                pf,
+                use.node,
+                task=use.task,
+            )
+
+    def check_apps(self) -> None:
         for app in sorted(self.a.apps):
-            if app in apps_reported:
-                continue
-            apps_reported.add(app)
             module, _, var = app.rpartition(".")
             app_file = next((f for f in self.a.project.files if f.source.module == module), None)
             if app_file is None:
@@ -1273,20 +1276,8 @@ class Checker:
     # -- settings ---------------------------------------------------------------
 
     def check_settings(self) -> None:
-        celery_tasks = [t for t in self.a.tasks.values() if not t.migrated]
         for use in self.a.settings:
-            name = use.name
-            if name in EAGER_NAMES:
-                self._eager(use)
-            elif name in ("CELERY_BEAT_SCHEDULE", "CELERYBEAT_SCHEDULE", "beat_schedule"):
-                self._beat(use)
-            else:
-                self.add(
-                    "TS404",
-                    f"{name}: routing moves to queue_name= on each task and the backend's QUEUES",
-                    use.pf,
-                    use.node,
-                )
+            self.check_setting(use)
         for pf, node, app in self.a.installed_apps:
             if app.startswith("django_celery_beat"):
                 self.add(
@@ -1294,7 +1285,21 @@ class Checker:
                 )
             else:
                 self.add("TS405", f"{app} is installed: remove it with its tables once Celery is gone", pf, node)
-        self._tasks_setting(bool(celery_tasks or [t for t in self.a.tasks.values()]))
+        self._tasks_setting(bool(self.a.tasks))
+
+    def check_setting(self, use: SettingUse) -> None:
+        name = use.name
+        if name in EAGER_NAMES:
+            self._eager(use)
+        elif name in ("CELERY_BEAT_SCHEDULE", "CELERYBEAT_SCHEDULE", "beat_schedule"):
+            self._beat(use)
+        else:
+            self.add(
+                "TS404",
+                f"{name}: routing moves to queue_name= on each task and the backend's QUEUES",
+                use.pf,
+                use.node,
+            )
 
     def _eager(self, use: SettingUse) -> None:
         pf = use.pf
@@ -1398,10 +1403,33 @@ class Checker:
 
     def check_test_fixtures(self) -> None:
         for pf in self.a.project.files:
-            if not pf.source.is_test:
-                continue
-            for node, what in _celery_fixtures(pf):
-                self.add("TS503", f"{what} starts a Celery worker or app in tests", pf, node)
+            self.check_fixtures(pf)
+
+    def check_fixtures(self, pf: ParsedFile) -> None:
+        if not pf.source.is_test:
+            return
+        for node, what in _celery_fixtures(pf):
+            self.add("TS503", f"{what} starts a Celery worker or app in tests", pf, node)
+
+    # -- streaming ------------------------------------------------------------------
+
+    def consume(self, pf: ParsedFile, calls: list[CallSite], usages: list[Usage], settings: list[SettingUse]) -> None:
+        """Check one file's call sites and usages now, so the file can be released.
+
+        Used for files that define no task and hold no settings: everything a
+        finding needs from them is turned into findings (plain data) here.
+        """
+        for use in usages:
+            if use.kind == "send_task":
+                self._sent_names.add(use.detail)
+        for site in calls:
+            self.check_call(site)
+        for use in usages:
+            self.check_usage(use)
+        for setting in settings:
+            self.check_setting(setting)
+        self.check_fixtures(pf)
+        self._inferrers.pop(id(pf), None)  # it holds the file; let it go
 
 
 def main_settings_file(analysis: Analysis) -> ParsedFile | None:

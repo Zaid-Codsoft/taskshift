@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from taskshift.analyze import Analysis, analyze
+from taskshift.analyze import Analysis, SettingUse, Usage, analyze
 from taskshift.config import Config
 from taskshift.filters import (
     apply_baseline,
@@ -15,9 +15,9 @@ from taskshift.filters import (
     apply_suppressions,
     load_baseline,
 )
-from taskshift.models import Finding
-from taskshift.project import load_project
-from taskshift.rules import check
+from taskshift.models import CallSite, Finding
+from taskshift.project import ParsedFile, load_project
+from taskshift.rules import Checker
 from taskshift.targets import Target, resolve_target
 
 
@@ -42,11 +42,27 @@ def scan(
     ignore: Sequence[str] = (),
     strict: bool | None = None,
     baseline: Path | None = None,
+    keep_files: bool = True,
 ) -> ScanResult:
     target = resolve_target(target_name or config.target, config.targets)
     project = load_project(config.root, list(paths) if paths else None, config.exclude)
-    analysis = analyze(project)
-    all_findings = check(analysis, target, strict=config.strict if strict is None else strict)
+    strict_mode = config.strict if strict is None else strict
+    checker: Checker | None = None
+
+    def listener(
+        analysis: Analysis, pf: ParsedFile, calls: list[CallSite], usages: list[Usage], settings: list[SettingUse]
+    ) -> None:
+        nonlocal checker
+        if checker is None:
+            checker = Checker(analysis, target, strict_mode)
+        checker.consume(pf, calls, usages, settings)
+
+    # The fixer needs every file's syntax tree; checking alone does not, so
+    # files are released as soon as their findings exist.
+    analysis = analyze(project, None if keep_files else listener)
+    if checker is None:
+        checker = Checker(analysis, target, strict_mode)
+    all_findings = checker.run()
     findings = apply_select(all_findings, list(select) or config.select, [*config.ignore, *ignore])
     findings = apply_per_file_ignores(findings, config.per_file_ignores)
     texts = {pf.source.relpath: pf.source.text for pf in project.files}

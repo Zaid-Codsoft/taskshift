@@ -110,6 +110,7 @@ def cmd_check(args: argparse.Namespace) -> int:
         ignore=args.ignore,
         strict=args.strict,
         baseline=baseline,
+        keep_files=False,
     )
     _warn_errors(result)
     if args.write_baseline:
@@ -126,10 +127,10 @@ def cmd_check(args: argparse.Namespace) -> int:
             text = output.statistics(findings)
         if not args.quiet:
             tasks = [t for t in result.analysis.tasks.values()]
+            sites = len(result.analysis.calls) + sum(result.analysis.call_counts.values())
             text += (
                 f"{output.summary(findings, result.suppressed, result.baselined)}\n"
-                f"Scanned {len(result.analysis.project.files)} file(s), {len(tasks)} task(s), "
-                f"{len(result.analysis.calls)} call site(s); target: {result.target.name}.\n"
+                f"Scanned {len(tasks)} task(s) and {sites} call site(s); target: {result.target.name}.\n"
             )
         _emit(text, args.output)
     elif args.format == "json":
@@ -146,7 +147,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
 def cmd_report(args: argparse.Namespace) -> int:
     config = _load(args)
-    result = scan(config, args.paths or None, target_name=args.target, strict=args.strict)
+    result = scan(config, args.paths or None, target_name=args.target, strict=args.strict, keep_files=False)
     _warn_errors(result)
     r = report.readiness(result.analysis, result.findings, result.target)
     render = {

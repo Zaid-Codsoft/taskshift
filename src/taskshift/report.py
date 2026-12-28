@@ -62,7 +62,7 @@ def readiness(analysis: Analysis, findings: list[Finding], target: Target) -> Re
             by_task.setdefault(f.task, []).append(f)
         elif f.severity is not Severity.INFO or f.code in ("TS401",):
             project.append(f)
-    calls = Counter(c.task for c in analysis.calls)
+    calls = Counter(c.task for c in analysis.calls) + analysis.call_counts
     rows: list[TaskStatus] = []
     for name, task in sorted(analysis.tasks.items(), key=lambda kv: (kv[1].path, kv[1].span.line)):
         items = by_task.get(name, [])

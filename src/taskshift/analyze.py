@@ -13,6 +13,8 @@ The analysis collects:
 
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import libcst as cst
@@ -171,6 +173,8 @@ class Analysis:
     tasks_settings: list[SettingUse] = field(default_factory=list)
     installed_apps: list[tuple[ParsedFile, cst.CSTNode, str]] = field(default_factory=list)
     settings_files: list[ParsedFile] = field(default_factory=list)
+    # Call sites already checked and released while streaming, per task.
+    call_counts: Counter[str] = field(default_factory=Counter)
     _resolve_cache: dict[str, str] = field(default_factory=dict, repr=False)
 
     def resolve(self, name: str) -> str:
@@ -694,7 +698,10 @@ class _ResultUseCollector(cst.CSTVisitor):
             )
 
 
-def analyze(project: Project) -> Analysis:
+Listener = Callable[["Analysis", ParsedFile, list[CallSite], list[Usage], list[SettingUse]], None]
+
+
+def analyze(project: Project, listener: Listener | None = None) -> Analysis:
     """Parse the selected files and collect everything the rules need.
 
     Files are parsed one at a time and a file is kept only when something in
@@ -706,6 +713,7 @@ def analyze(project: Project) -> Analysis:
     task_files = project.facts.task_files
     pending = list(project.pending)
     project.pending = []
+    app_modules = {app.rpartition(".")[0] for app in analysis.apps}
     defining = [s for s in pending if s.relpath in task_files]
     others = [s for s in pending if s.relpath not in task_files]
     parsed_defining: list[ParsedFile] = []
@@ -722,8 +730,32 @@ def analyze(project: Project) -> Analysis:
         pf = parse_pending(project, source)
         if pf is None:
             continue
+        tasks_before = len(analysis.tasks)
         pf.tree.visit(_TaskCollector(analysis, pf))  # a task the ast pass did not flag
-        if _collect_usages(analysis, pf) or "celery" in source.text.lower() or source.is_settings:
+        marks = (len(analysis.calls), len(analysis.usages), len(analysis.settings))
+        found = _collect_usages(analysis, pf)
+        must_keep = (
+            source.is_settings
+            or len(analysis.tasks) != tasks_before
+            or source.module in app_modules  # TS405 points at the app's assignment
+        )
+        if listener is not None and not must_keep:
+            # Streaming: turn this file's call sites and usages into findings
+            # now and let the file go, so memory does not grow with it.
+            calls = analysis.calls[marks[0] :]
+            usages = analysis.usages[marks[1] :]
+            settings = analysis.settings[marks[2] :]
+            listener(analysis, pf, calls, usages, settings)
+            for site in calls:
+                analysis.call_counts[site.task] += 1
+                analysis.call_files.pop(id(site), None)
+            del analysis.calls[marks[0] :]
+            del analysis.usages[marks[1] :]
+            del analysis.settings[marks[2] :]
+            source.text = ""
+            source.tree = None
+            continue
+        if found or must_keep or "celery" in source.text.lower():
             project.files.append(pf)
         else:
             source.text = ""

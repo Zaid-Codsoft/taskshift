@@ -198,3 +198,16 @@ def test_rules_doc_is_current():
 
     script = Path(__file__).resolve().parent.parent / "scripts" / "gen_rules_doc.py"
     assert subprocess.run([sys.executable, str(script), "--check"]).returncode == 0
+
+
+def test_streaming_scan_matches_full_scan():
+    from taskshift.config import Config
+    from taskshift.engine import scan
+
+    def key(fs):
+        return sorted((f.code, f.path, f.span.line, f.span.column, f.message, f.task) for f in fs)
+
+    full = scan(Config(root=SHOP), None, keep_files=True)
+    streamed = scan(Config(root=SHOP), None, keep_files=False)
+    assert key(full.all_findings) == key(streamed.all_findings)
+    assert len(streamed.analysis.project.files) < len(full.analysis.project.files)
