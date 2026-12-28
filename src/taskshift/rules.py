@@ -973,12 +973,14 @@ class Checker:
                 continue
             tag = inf.infer_annotation(param.annotation)
             if is_problem(tag):
+                # The annotation is a strong hint, not proof: callers may pass
+                # a str despite it. A warning, so a person checks the callers.
                 self.add(
                     CODE_FOR_TAG[tag],
-                    f"parameter {param.name} of {task.name} is annotated {pf.code(param.annotation)}: {describe(tag)} does not survive JSON",
+                    f"parameter {param.name} of {task.name} is annotated {pf.code(param.annotation)}: callers passing a {describe(tag)} will fail, since it does not survive JSON",
                     pf,
                     param.annotation,
-                    severity=self._severity_for(tag),
+                    severity=W,
                     task=task.qualname,
                     suggestion=SUGGESTION_FOR_TAG[tag],
                 )

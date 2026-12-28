@@ -153,9 +153,9 @@ def test_annotated_parameters_and_returns(project):
     )
     got = sorted((f.code, f.task, f.severity.value) for f in r.findings if f.code != "TS101")
     assert got == [
-        ("TS201", "a.tasks.t", "blocker"),
-        ("TS202", "a.tasks.t", "blocker"),
-        ("TS204", "a.tasks.t", "blocker"),
+        ("TS201", "a.tasks.t", "warning"),
+        ("TS202", "a.tasks.t", "warning"),
+        ("TS204", "a.tasks.t", "warning"),
         ("TS207", "a.tasks.t", "warning"),
         ("TS207", "a.tasks.u", "blocker"),
     ]

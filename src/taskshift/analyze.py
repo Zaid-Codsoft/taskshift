@@ -68,7 +68,7 @@ SIGNAL_MAP = {
     "task_sent": "task_enqueued",
 }
 
-DROPPABLE_OPTIONS = {"ignore_result", "track_started", "typing", "trail", "send_events"}
+DROPPABLE_OPTIONS = {"ignore_result", "track_started", "typing", "trail", "send_events", "throws"}
 RETRY_OPTIONS = {
     "autoretry_for",
     "retry_backoff",
@@ -87,7 +87,6 @@ WORKER_OPTIONS = {
     "store_errors_even_if_ignored",
     "serializer",
     "compression",
-    "throws",
     "pydantic",
     "pydantic_strict",
     "pydantic_context",
@@ -282,6 +281,10 @@ class _TaskCollector(cst.CSTVisitor):
                     return "app_task", call
                 last = base.rsplit(".", 1)[-1]
                 if last in ("celery_app", "celery") or base.endswith(".celery.app"):
+                    return "app_task", call
+                # An app built by a factory (app = create_app()) in a module
+                # that imports Celery.
+                if base.rpartition(".")[0] in self.a.project.facts.celery_modules:
                     return "app_task", call
         return None, None
 

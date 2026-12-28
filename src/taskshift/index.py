@@ -29,6 +29,7 @@ class Facts:
     task_files: set[str] = field(default_factory=set)  # files with a task-like decorator
     task_qualnames: set[str] = field(default_factory=set)  # module.function of those tasks
     imports: dict[str, set[str]] = field(default_factory=dict)  # relpath -> imported targets
+    celery_modules: set[str] = field(default_factory=set)  # modules that import celery
 
 
 def _resolve_relative(source: SourceFile, module: str | None, level: int) -> str | None:
@@ -82,6 +83,8 @@ def index_file(source: SourceFile, facts: Facts) -> None:
                 imported.add(base)
                 imported.update(f"{base}.{alias.name}" for alias in walked.names if alias.name != "*")
     facts.imports[source.relpath] = imported
+    if any(t == "celery" or t.startswith("celery.") for t in imported):
+        facts.celery_modules.add(module)
     for stmt in tree.body:
         if isinstance(stmt, ast.FunctionDef | ast.AsyncFunctionDef) and any(
             (_dotted(d.func if isinstance(d, ast.Call) else d) or "").rsplit(".", 1)[-1] in TASK_DECORATOR_TAILS
