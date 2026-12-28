@@ -190,6 +190,8 @@ def cmd_fix(args: argparse.Namespace) -> int:
         f"{len(outcome.skipped)} task(s) need a person.",
         file=sys.stderr,
     )
+    if outcome.changes and not args.diff:
+        print("Run your formatter and import sorter on the changed files.", file=sys.stderr)
     if args.verbose:
         for task in sorted(outcome.skipped):
             print(f"  {task}:", file=sys.stderr)

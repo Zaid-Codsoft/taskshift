@@ -253,13 +253,16 @@ def test_beat_routes_and_installed_apps(project):
                 "from celery import Celery\napp = Celery('p')\n"
                 "app.conf.beat_schedule = {}\n"
                 "app.conf.update(task_routes={})\n"
-                "@app.on_after_configure.connect\ndef setup(sender, **kw):\n    sender.add_periodic_task(10.0, None)\n"
+                "from a.tasks import nightly\n"
+                "@app.on_after_configure.connect\ndef setup(sender, **kw):\n    sender.add_periodic_task(10.0, nightly.s())\n"
             ),
         }
     )
     beat = by_code(r.findings, "TS402")
     assert len(beat) == 4
     assert [f.task for f in beat if "'n'" in f.message] == ["a.tasks.nightly"]
+    assert [f.task for f in beat if "add_periodic_task" in f.message] == ["a.tasks.nightly"]
+    assert "TS304" not in codes(r.findings)
     assert len(by_code(r.findings, "TS404")) == 2
     assert {f.message.split(" ")[0] for f in by_code(r.findings, "TS405")} >= {"django_celery_results", "Celery"}
 

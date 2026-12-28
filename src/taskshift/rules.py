@@ -1235,11 +1235,13 @@ class Checker:
                 msg += f"; nearest: {mapped}" if mapped else "; no equivalent"
                 self.add("TS403", msg, pf, use.node, suggestion=suggestion)
             elif use.kind == "periodic":
+                what = f" for {self.a.tasks[use.task].name}" if use.task else ""
                 self.add(
                     "TS402",
-                    "add_periodic_task() schedules with Celery beat; django.tasks has no scheduler",
+                    f"add_periodic_task(){what} schedules with Celery beat; django.tasks has no scheduler",
                     pf,
                     use.node,
+                    task=use.task,
                 )
             elif use.kind == "class_task":
                 self.add(

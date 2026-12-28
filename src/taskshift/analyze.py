@@ -410,7 +410,7 @@ class _UsageCollector(cst.CSTVisitor):
         self.a = analysis
         self.pf = pf
         self.on_commit_depth = 0
-        self.result_vars: dict[str, str] = {}  # local name -> task, for r = t.delay()
+        self.periodic_signatures: set[int] = set()
 
     def _resolve_names(self, node: cst.CSTNode) -> set[str]:
         return {self.a.resolve(n) for n in self.pf.qualified_names(node)}
@@ -460,6 +460,8 @@ class _UsageCollector(cst.CSTVisitor):
                     return
             if method in CALL_METHODS:
                 task = self._task_for(func.value)
+                if id(node) in self.periodic_signatures:
+                    return
                 if task is not None:
                     site = CallSite(
                         task=task,
@@ -492,7 +494,21 @@ class _UsageCollector(cst.CSTVisitor):
                     )
                     return
             if method == "add_periodic_task":
-                self.a.usages.append(Usage("periodic", "add_periodic_task", self.pf, node))
+                # sender.add_periodic_task(60, cleanup.s(), ...): the signature
+                # is the schedule's target, reported with TS402, not as canvas.
+                target_task = None
+                for arg in node.args:
+                    value = arg.value
+                    if (
+                        isinstance(value, cst.Call)
+                        and isinstance(value.func, cst.Attribute)
+                        and value.func.attr.value in ("s", "si", "signature")
+                    ):
+                        found = self._task_for(value.func.value)
+                        if found is not None:
+                            target_task = found
+                            self.periodic_signatures.add(id(value))
+                self.a.usages.append(Usage("periodic", "add_periodic_task", self.pf, node, task=target_task))
                 return
             if method == "connect":
                 self._signal(func.value, node)

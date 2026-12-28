@@ -19,7 +19,7 @@ from pathlib import Path
 import libcst as cst
 from libcst.codemod import CodemodContext
 from libcst.codemod.visitors import AddImportsVisitor
-from libcst.metadata import GlobalScope, MetadataWrapper, ScopeProvider
+from libcst.metadata import Assignment, GlobalScope, MetadataWrapper, ScopeProvider
 
 from taskshift._parse import run_with_large_stack
 from taskshift.analyze import DROPPABLE_OPTIONS, Analysis, SettingUse
@@ -477,7 +477,9 @@ def remove_unused_imports(tree: cst.Module, removals: list[tuple[str, str | None
         return tree
 
     def unused(local: str) -> bool:
-        assignments = [a for a in scope[local] if isinstance(a.node, cst.Import | cst.ImportFrom)]
+        assignments = [
+            a for a in scope[local] if isinstance(a, Assignment) and isinstance(a.node, cst.Import | cst.ImportFrom)
+        ]
         return bool(assignments) and all(not a.references for a in scope[local])
 
     new_body: list[cst.CSTNode] = []
