@@ -12,13 +12,14 @@ import difflib
 import functools
 import keyword
 from collections import defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import libcst as cst
 from libcst.codemod import CodemodContext
-from libcst.codemod.visitors import AddImportsVisitor, RemoveImportsVisitor
-from libcst.metadata import GlobalScope, ScopeProvider
+from libcst.codemod.visitors import AddImportsVisitor
+from libcst.metadata import GlobalScope, MetadataWrapper, ScopeProvider
 
 from taskshift._parse import run_with_large_stack
 from taskshift.analyze import DROPPABLE_OPTIONS, Analysis, SettingUse
@@ -431,12 +432,7 @@ def _fix_file(
     transformer = _FileTransformer(pf, tasks, calls, names, eager)
     tree = pf.wrapper.visit(transformer)
     if transformer.removals:
-        for module, obj in transformer.removals:
-            if obj is None:
-                RemoveImportsVisitor.remove_unused_import(context, module)
-            else:
-                RemoveImportsVisitor.remove_unused_import(context, module, obj)
-        tree = RemoveImportsVisitor(context).transform_module(tree)
+        tree = remove_unused_imports(tree, transformer.removals, pf.source.package)
     tree = AddImportsVisitor(context).transform_module(tree)
     code = tree.code
     if add_tasks_setting:
@@ -449,6 +445,92 @@ def _fix_file(
     # The result must still parse; if it does not, keep the file as it was.
     cst.parse_module(code)
     return code
+
+
+def _import_module(node: cst.ImportFrom, package: str) -> str | None:
+    base = ""
+    if node.module is not None:
+        base = cst.Module([]).code_for_node(node.module)
+    dots = len(node.relative)
+    if not dots:
+        return base
+    parts = package.split(".") if package else []
+    if dots > 1:
+        parts = parts[: len(parts) - (dots - 1)]
+    prefix = ".".join(parts)
+    if base:
+        return f"{prefix}.{base}" if prefix else base
+    return prefix or None
+
+
+def remove_unused_imports(tree: cst.Module, removals: list[tuple[str, str | None]], package: str) -> cst.Module:
+    """Drop the Celery imports the rewrite left unused, keeping comments.
+
+    libcst's RemoveImportsVisitor drops the comment lines above a removed
+    import (often a "# Third party imports" header). Here a removed
+    statement hands its leading lines to the statement after it.
+    """
+    wanted = {(module, obj) for module, obj in removals}
+    wrapper = MetadataWrapper(tree, unsafe_skip_copy=True)
+    scope = wrapper.resolve(ScopeProvider).get(wrapper.module)
+    if not isinstance(scope, GlobalScope):
+        return tree
+
+    def unused(local: str) -> bool:
+        assignments = [a for a in scope[local] if isinstance(a.node, cst.Import | cst.ImportFrom)]
+        return bool(assignments) and all(not a.references for a in scope[local])
+
+    new_body: list[cst.CSTNode] = []
+    carry: Sequence[cst.EmptyLine] = ()
+    for stmt in wrapper.module.body:
+        if carry:
+            stmt = stmt.with_changes(leading_lines=[*carry, *stmt.leading_lines])
+            carry = ()
+        if isinstance(stmt, cst.SimpleStatementLine) and len(stmt.body) == 1:
+            small = stmt.body[0]
+            kept_names: list[cst.ImportAlias] | None = None
+            if isinstance(small, cst.ImportFrom) and not isinstance(small.names, cst.ImportStar):
+                module = _import_module(small, package)
+                kept_names = []
+                for alias in small.names:
+                    name = cst.Module([]).code_for_node(alias.name)
+                    local = (
+                        alias.asname.name.value if alias.asname and isinstance(alias.asname.name, cst.Name) else name
+                    )
+                    if module is not None and (module, name) in wanted and unused(local):
+                        continue
+                    kept_names.append(alias)
+                if len(kept_names) == len(small.names):
+                    kept_names = None
+            elif isinstance(small, cst.Import):
+                kept_names = []
+                for alias in small.names:
+                    name = cst.Module([]).code_for_node(alias.name)
+                    local = (
+                        alias.asname.name.value
+                        if alias.asname and isinstance(alias.asname.name, cst.Name)
+                        else name.split(".")[0]
+                    )
+                    if (name, None) in wanted and unused(local):
+                        continue
+                    kept_names.append(alias)
+                if len(kept_names) == len(small.names):
+                    kept_names = None
+            if kept_names is not None:
+                if not kept_names:
+                    carry = stmt.leading_lines
+                    continue
+                last = kept_names[-1]
+                kept_names[-1] = last.with_changes(comma=cst.MaybeSentinel.DEFAULT)
+                new_small = small.with_changes(names=kept_names)
+                if isinstance(new_small, cst.ImportFrom) and new_small.rpar is not None and len(kept_names) == 1:
+                    new_small = new_small.with_changes(lpar=None, rpar=None)
+                stmt = stmt.with_changes(body=[new_small])
+        new_body.append(stmt)
+    if carry:
+        # The removed import was the last statement: keep its comments as the footer.
+        return wrapper.module.with_changes(body=new_body, footer=[*carry, *wrapper.module.footer])
+    return wrapper.module.with_changes(body=new_body)
 
 
 def write_changes(result: FixResult) -> None:

@@ -190,3 +190,16 @@ def test_bound_task_self_uses(project):
     task = r.analysis.tasks["a.tasks.t"]
     assert task.self_uses == {"request.id", "request.hostname"}
     assert by_code(r.findings, "TS103")[0].severity.value == "warning"
+
+
+def test_alias_cycles_do_not_recurse(project):
+    r = project(
+        {
+            "a/__init__.py": "from .b import c as b\nfrom . import b as b2\n",
+            "a/b.py": "c = 1\n",
+            "a/tasks.py": "from celery import shared_task\nfrom a import b\n\n@shared_task\ndef t(): ...\n",
+            "a/views.py": "from a import b\nfrom a.tasks import t\n\ndef v():\n    b.c.task\n    t.delay()\n",
+        }
+    )
+    assert [c.method for c in r.analysis.calls] == ["delay"]
+    assert r.analysis.resolve("a.b.x.y") == "a.b.x.y"

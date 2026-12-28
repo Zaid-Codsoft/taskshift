@@ -295,3 +295,44 @@ def test_tasks_block_uses_target_backend(tmp_path, target):
         target=target,
     )
     assert resolve_target(target).backend_path in out["proj/settings.py"]
+
+
+def test_import_removal_keeps_comments_and_other_names(tmp_path):
+    out = run_fix(
+        tmp_path,
+        {
+            "proj/settings.py": SETTINGS,
+            "a/tasks.py": """
+                # Python imports
+                import logging
+
+                # Third party imports
+                from celery import shared_task, states
+
+                # Module imports
+                from .models import Thing
+
+
+                @shared_task
+                def t():
+                    return states.SUCCESS
+            """,
+            "b/tasks.py": """
+                # Third party imports
+                from celery import shared_task
+
+                # Module imports
+                from a.models import Thing
+
+
+                @shared_task
+                def u(): ...
+            """,
+            "a/models.py": "class Thing: ...\n",
+        },
+    )
+    a = out["a/tasks.py"]
+    assert "# Third party imports\nfrom celery import states\n" in a
+    b = out["b/tasks.py"]
+    assert "# Third party imports\n" in b and "from celery" not in b
+    assert "# Module imports\nfrom a.models import Thing" in b

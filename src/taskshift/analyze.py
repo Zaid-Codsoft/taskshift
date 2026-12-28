@@ -171,23 +171,43 @@ class Analysis:
     tasks_settings: list[SettingUse] = field(default_factory=list)
     installed_apps: list[tuple[ParsedFile, cst.CSTNode, str]] = field(default_factory=list)
     settings_files: list[ParsedFile] = field(default_factory=list)
+    _resolve_cache: dict[str, str] = field(default_factory=dict, repr=False)
 
     def resolve(self, name: str) -> str:
-        """Follow re-exports: ``pkg.tasks.send`` -> ``pkg.tasks.email.send``."""
-        seen = set()
-        while name not in seen:
+        """Follow re-exports: ``pkg.tasks.send`` -> ``pkg.tasks.email.send``.
+
+        Iterative with a step limit: real projects have alias cycles
+        (``from .b import c as b`` makes ``a.b`` point inside itself).
+        """
+        cached = self._resolve_cache.get(name)
+        if cached is not None:
+            return cached
+        original = name
+        seen: set[str] = set()
+        for _ in range(64):
+            if name in self.tasks or name in self.apps or name in seen:
+                break
             seen.add(name)
-            if name in self.tasks or name in self.apps:
-                return name
             target = self.aliases.get(name)
-            if target is None:
-                # A re-exported prefix: pkg.app.task where pkg.app -> pkg.celery.app
-                head, _, tail = name.rpartition(".")
-                if head and head in self.aliases:
-                    name = f"{self.resolve(head)}.{tail}"
-                    continue
-                return name
-            name = target
+            if target is not None and target != name:
+                name = target
+                continue
+            # A re-exported prefix: pkg.app.task where pkg.app -> pkg.celery.app
+            head, _, tail = name.rpartition(".")
+            replaced = False
+            while head:
+                mapped = self.aliases.get(head)
+                # Skip aliases that point inside themselves (a.b -> a.b.c):
+                # applied to a.b.x they would grow the name forever.
+                if mapped is not None and mapped != head and not mapped.startswith(head + "."):
+                    name = f"{mapped}.{tail}"
+                    replaced = True
+                    break
+                head, _, rest = head.rpartition(".")
+                tail = f"{rest}.{tail}"
+            if not replaced:
+                break
+        self._resolve_cache[original] = name
         return name
 
     def file_for_call(self, call: CallSite) -> ParsedFile:
@@ -336,6 +356,7 @@ class _TaskCollector(cst.CSTVisitor):
             task.self_escapes = escapes
         self.a.tasks[qualname] = task
         self.a.task_files[qualname] = self.pf
+        self.a._resolve_cache.clear()  # a new task can end a resolution chain
 
 
 def _self_uses(func: cst.FunctionDef, self_name: str) -> tuple[set[str], bool]:
