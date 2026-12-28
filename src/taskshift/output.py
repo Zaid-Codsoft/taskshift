@@ -74,10 +74,13 @@ def _finding_dict(f: Finding) -> dict[str, object]:
 
 
 def to_json(findings: list[Finding]) -> str:
-    return json.dumps(
-        {"tool": "taskshift", "version": __version__, "findings": [_finding_dict(f) for f in findings]},
-        indent=2,
-    ) + "\n"
+    return (
+        json.dumps(
+            {"tool": "taskshift", "version": __version__, "findings": [_finding_dict(f) for f in findings]},
+            indent=2,
+        )
+        + "\n"
+    )
 
 
 _SARIF_LEVEL = {Severity.BLOCKER: "error", Severity.WARNING: "warning", Severity.INFO: "note"}

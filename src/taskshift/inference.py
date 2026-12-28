@@ -35,6 +35,7 @@ TYPE_ERROR_TAGS = {
     "frozenset": "frozenset",
     "model": "model instance",
     "queryset": "QuerySet",
+    "values_queryset": "QuerySet",
     "object": "custom object",
     "generator": "generator",
     "complex": "complex number",
@@ -56,6 +57,7 @@ CODE_FOR_TAG = {
     "timedelta": "TS202",
     "model": "TS203",
     "queryset": "TS203",
+    "values_queryset": "TS203",
     "uuid": "TS204",
     "set": "TS204",
     "frozenset": "TS204",
@@ -76,6 +78,7 @@ SUGGESTION_FOR_TAG = {
     "timedelta": "pass value.total_seconds() and rebuild it with timedelta(seconds=...)",
     "model": "pass the primary key (obj.pk) and load the object inside the task",
     "queryset": "pass a list of primary keys and query again inside the task",
+    "values_queryset": "pass list(...) of the values",
     "uuid": "pass str(value) and rebuild it with UUID(value) inside the task",
     "set": "pass a sorted list",
     "frozenset": "pass a sorted list",
@@ -245,6 +248,7 @@ class Inferrer:
     def __init__(self, pf: ParsedFile, ctx: TypeContext) -> None:
         self.pf = pf
         self.ctx = ctx
+        self._binding_cache: dict[int, dict[int, tuple[str, cst.BaseExpression, cst.BaseExpression | None]]] = {}
 
     # -- helpers --------------------------------------------------------------
 
@@ -399,15 +403,15 @@ class Inferrer:
     def _infer_dict(self, expr: cst.Dict, depth: int) -> str:
         tags: list[str] = []
         for el in expr.elements:
-            if isinstance(el, cst.StarredDictElement):
+            if not isinstance(el, cst.DictElement):
                 tags.append(UNKNOWN)
                 continue
             key = el.key
-            if isinstance(key, cst.Integer | cst.Float) or (
-                isinstance(key, cst.Name) and key.value in ("True", "False", "None")
+            if (
+                isinstance(key, cst.Integer | cst.Float)
+                or (isinstance(key, cst.Name) and key.value in ("True", "False", "None"))
+                or isinstance(key, cst.Tuple)
             ):
-                tags.append("nonstr_key")
-            elif isinstance(key, cst.Tuple):
                 tags.append("nonstr_key")
             tags.append(self.infer(el.value, depth + 1))
         return worst(tags) if tags else JSON
@@ -428,7 +432,7 @@ class Inferrer:
         if names & {"builtins.list", "builtins.dict"}:
             if call.args:
                 inner = self.infer(call.args[0].value, depth + 1)
-                if inner in ("queryset", "set", "frozenset", "tuple", "generator"):
+                if inner in ("queryset", "values_queryset", "set", "frozenset", "tuple", "generator"):
                     return UNKNOWN  # list(qs) gives a list of models or values: unknown
                 if inner in TYPE_ERROR_TAGS:
                     return inner
@@ -442,7 +446,7 @@ class Inferrer:
                 return JSON
             if self._manager_chain(func.value) or self._manager_chain(func):
                 if attr in _QUERYSET_METHODS:
-                    return "queryset"
+                    return "values_queryset" if self._is_values_call(call) else "queryset"
                 if attr in _INSTANCE_METHODS:
                     return "model"
                 if attr in _PAIR_METHODS:
@@ -495,26 +499,63 @@ class Inferrer:
             return UNKNOWN
         if isinstance(node, cst.ClassDef | cst.FunctionDef | cst.Import | cst.ImportFrom):
             return UNKNOWN
-        parent = self.pf.parent(node)
-        if isinstance(parent, cst.AssignTarget):
-            assign = self.pf.parent(parent)
-            if isinstance(assign, cst.Assign) and parent.target is node:
-                return self.infer(assign.value, depth + 1)
+        binding = self._bindings(best).get(id(node))
+        if binding is None:
             return UNKNOWN
-        if isinstance(parent, cst.AnnAssign) and parent.target is node:
-            ann = self.infer_annotation(parent.annotation.annotation, depth + 1)
+        kind, first, second = binding
+        if kind == "assign":
+            return self.infer(first, depth + 1)
+        if kind == "ann":
+            ann = self.infer_annotation(first, depth + 1)
             if ann != UNKNOWN:
                 return ann
-            if parent.value is not None:
-                return self.infer(parent.value, depth + 1)
-            return UNKNOWN
-        if isinstance(parent, cst.For) and parent.target is node:
-            iterable = self.infer(parent.iter, depth + 1)
+            return self.infer(second, depth + 1) if second is not None else UNKNOWN
+        if kind == "for":
+            iterable = self.infer(first, depth + 1)
             if iterable == "queryset":
-                values_call = self._is_values_call(parent.iter)
-                return UNKNOWN if values_call else "model"
+                return "model"
             return UNKNOWN
         return UNKNOWN
+
+    def _bindings(self, assignment: Assignment) -> dict[int, tuple[str, cst.BaseExpression, cst.BaseExpression | None]]:
+        """Map each simple name target in a scope to what binds it.
+
+        Built once per scope from the scope's own node, instead of keeping a
+        parent pointer for every node of every file.
+        """
+        scope_node: cst.CSTNode = assignment.scope.node  # type: ignore[attr-defined]
+        key = id(scope_node)
+        cached = self._binding_cache.get(key)
+        if cached is not None:
+            return cached
+        table: dict[int, tuple[str, cst.BaseExpression, cst.BaseExpression | None]] = {}
+
+        class V(cst.CSTVisitor):
+            def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
+                return node is scope_node
+
+            def visit_ClassDef(self, node: cst.ClassDef) -> bool:
+                return node is scope_node
+
+            def visit_Lambda(self, node: cst.Lambda) -> bool:
+                return node is scope_node
+
+            def visit_Assign(self, node: cst.Assign) -> None:
+                for target in node.targets:
+                    if isinstance(target.target, cst.Name):
+                        table[id(target.target)] = ("assign", node.value, None)
+
+            def visit_AnnAssign(self, node: cst.AnnAssign) -> None:
+                if isinstance(node.target, cst.Name):
+                    table[id(node.target)] = ("ann", node.annotation.annotation, node.value)
+
+            def visit_For(self, node: cst.For) -> None:
+                if isinstance(node.target, cst.Name):
+                    table[id(node.target)] = ("for", node.iter, None)
+
+        scope_node.visit(V())
+        self._binding_cache[key] = table
+        return table
 
     def _is_values_call(self, expr: cst.BaseExpression) -> bool:
         current = expr

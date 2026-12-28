@@ -1,0 +1,85 @@
+name: "taskshift: Celery to django.tasks checker"
+description: "Find what breaks when a Django project moves from Celery to django.tasks, with results in code scanning."
+author: "Zaid Basharat"
+branding:
+  icon: "shuffle"
+  color: "green"
+
+inputs:
+  path:
+    description: "Files or directories to scan, space separated"
+    required: false
+    default: "."
+  target:
+    description: "Backend profile: db, celery, rq, immediate, or one from config"
+    required: false
+    default: ""
+  fail-on:
+    description: "Lowest severity that fails the step: blocker, warning, info or never"
+    required: false
+    default: "blocker"
+  sarif:
+    description: "Upload results to GitHub code scanning (needs security-events: write)"
+    required: false
+    default: "true"
+  report:
+    description: "Write a readiness report to the job summary"
+    required: false
+    default: "true"
+  version:
+    description: "taskshift version to install (default: the action's version)"
+    required: false
+    default: "1.0.0"
+  python-version:
+    description: "Python version to run taskshift with"
+    required: false
+    default: "3.13"
+
+runs:
+  using: "composite"
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+    - name: Install taskshift
+      shell: bash
+      run: python -m pip install --disable-pip-version-check "taskshift==${{ inputs.version }}"
+    - name: Readiness report
+      if: ${{ inputs.report == 'true' }}
+      shell: bash
+      env:
+        TS_PATH: ${{ inputs.path }}
+        TS_TARGET: ${{ inputs.target }}
+      run: |
+        args=()
+        if [ -n "$TS_TARGET" ]; then args+=(--target "$TS_TARGET"); fi
+        # shellcheck disable=SC2086
+        taskshift report $TS_PATH "${args[@]}" --format markdown >> "$GITHUB_STEP_SUMMARY" || true
+    - name: SARIF
+      if: ${{ inputs.sarif == 'true' }}
+      shell: bash
+      env:
+        TS_PATH: ${{ inputs.path }}
+        TS_TARGET: ${{ inputs.target }}
+      run: |
+        args=()
+        if [ -n "$TS_TARGET" ]; then args+=(--target "$TS_TARGET"); fi
+        # shellcheck disable=SC2086
+        taskshift check $TS_PATH "${args[@]}" --format sarif --output taskshift.sarif --fail-on never
+    - name: Upload SARIF
+      if: ${{ inputs.sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: taskshift.sarif
+        category: taskshift
+    - name: Check
+      shell: bash
+      env:
+        TS_PATH: ${{ inputs.path }}
+        TS_TARGET: ${{ inputs.target }}
+        TS_FAIL_ON: ${{ inputs.fail-on }}
+      run: |
+        args=()
+        if [ -n "$TS_TARGET" ]; then args+=(--target "$TS_TARGET"); fi
+        # shellcheck disable=SC2086
+        taskshift check $TS_PATH "${args[@]}" --format github --fail-on "$TS_FAIL_ON"

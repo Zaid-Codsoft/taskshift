@@ -79,3 +79,6 @@ norecursedirs = ["fixtures"]
 python_version = "3.10"
 strict = true
 files = ["src/taskshift"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["taskshift", "conftest"]

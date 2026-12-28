@@ -48,12 +48,19 @@ class Rule:
 RULES: dict[str, Rule] = {}
 
 
-def _rule(code: str, name: str, severity: Severity, fixable: str, summary: str, explanation: str, before: str, after: str) -> None:
-    RULES[code] = Rule(code, name, severity, summary, explanation.strip(), before.strip("\n"), after.strip("\n"), fixable)
+def _rule(
+    code: str, name: str, severity: Severity, fixable: str, summary: str, explanation: str, before: str, after: str
+) -> None:
+    RULES[code] = Rule(
+        code, name, severity, summary, explanation.strip(), before.strip("\n"), after.strip("\n"), fixable
+    )
 
 
 _rule(
-    "TS101", "celery-task-decorator", I, "yes",
+    "TS101",
+    "celery-task-decorator",
+    I,
+    "yes",
     "Celery task decorator that can become @task",
     """
 A function decorated with @shared_task, @app.task or @celery.task. Under
@@ -76,7 +83,10 @@ def send_welcome(user_id):
 """,
 )
 _rule(
-    "TS102", "queue-and-priority-options", I, "sometimes",
+    "TS102",
+    "queue-and-priority-options",
+    I,
+    "sometimes",
     "queue= or priority= on the task decorator",
     """
 queue= becomes queue_name=, which the fixer changes. The queue must also be
@@ -97,7 +107,10 @@ def send_welcome(user_id): ...
 """,
 )
 _rule(
-    "TS103", "bound-task", I, "sometimes",
+    "TS103",
+    "bound-task",
+    I,
+    "sometimes",
     "bind=True task",
     """
 A bound Celery task receives the task object as self. django.tasks has
@@ -121,7 +134,10 @@ def export(context, report_id):
 """,
 )
 _rule(
-    "TS104", "retries", B, "no",
+    "TS104",
+    "retries",
+    B,
+    "no",
     "Celery retries (autoretry_for, max_retries, self.retry)",
     """
 django.tasks has no retries in core. A task that relies on autoretry_for,
@@ -145,7 +161,10 @@ def sync(account_id):
 """,
 )
 _rule(
-    "TS105", "rate-and-time-limits", B, "no",
+    "TS105",
+    "rate-and-time-limits",
+    B,
+    "no",
     "rate_limit, time_limit or soft_time_limit",
     """
 Rate limits and time limits are Celery worker features. django.tasks has no
@@ -161,7 +180,10 @@ def call_api(item_id): ...
 """,
 )
 _rule(
-    "TS106", "worker-options", W, "sometimes",
+    "TS106",
+    "worker-options",
+    W,
+    "sometimes",
     "Celery worker options with no django.tasks meaning",
     """
 Options such as ignore_result, track_started or typing mean nothing to
@@ -179,7 +201,10 @@ def charge(order_id): ...
 """,
 )
 _rule(
-    "TS107", "not-module-level", B, "no",
+    "TS107",
+    "not-module-level",
+    B,
+    "no",
     "Task not defined at module level",
     """
 django.tasks raises InvalidTask("Task function must be defined at a module
@@ -197,7 +222,10 @@ def inner(): ...
 """,
 )
 _rule(
-    "TS108", "custom-task-class", B, "no",
+    "TS108",
+    "custom-task-class",
+    B,
+    "no",
     "Custom Celery Task class",
     """
 A base= option or a class derived from celery.Task brings hooks such as
@@ -219,7 +247,10 @@ def import_feed(feed_id):
 """,
 )
 _rule(
-    "TS109", "explicit-task-name", I, "sometimes",
+    "TS109",
+    "explicit-task-name",
+    I,
+    "sometimes",
     "Explicit name= on the task",
     """
 django.tasks identifies a task by its import path, not by a registered name.
@@ -237,7 +268,10 @@ def charge(order_id): ...
 """,
 )
 _rule(
-    "TS201", "decimal-argument", B, "no",
+    "TS201",
+    "decimal-argument",
+    B,
+    "no",
     "Decimal passed to or returned from a task",
     """
 django.tasks passes arguments and return values through JSON. A Decimal raises
@@ -252,7 +286,10 @@ charge.enqueue(order.id, "19.99")  # Decimal(amount) inside the task
 """,
 )
 _rule(
-    "TS202", "datetime-argument", B, "no",
+    "TS202",
+    "datetime-argument",
+    B,
+    "no",
     "datetime, date, time or timedelta passed to or returned from a task",
     """
 Date and time objects are not JSON. Pass value.isoformat() (or seconds for a
@@ -266,7 +303,10 @@ remind.enqueue(user.id, timezone.now().isoformat())
 """,
 )
 _rule(
-    "TS203", "model-argument", B, "no",
+    "TS203",
+    "model-argument",
+    B,
+    "no",
     "Model instance or QuerySet passed to or returned from a task",
     """
 Model instances and QuerySets are not JSON. Pass the primary key (or a list of
@@ -281,7 +321,10 @@ send_receipt.enqueue(order.pk)
 """,
 )
 _rule(
-    "TS204", "other-non-json-argument", B, "no",
+    "TS204",
+    "other-non-json-argument",
+    B,
+    "no",
     "UUID, set, generator or other non-JSON value",
     """
 UUIDs, sets, frozensets, generators, complex numbers and instances of your own
@@ -295,7 +338,10 @@ rebuild.enqueue(str(uuid4()), [1, 2, 3])
 """,
 )
 _rule(
-    "TS205", "type-changing-argument", W, "no",
+    "TS205",
+    "type-changing-argument",
+    W,
+    "no",
     "Tuple or bytes that comes back as another type",
     """
 After the JSON round trip a tuple becomes a list and bytes become str. Code
@@ -310,7 +356,10 @@ resize.enqueue(image_id, [800, 600])  # width, height = size inside the task
 """,
 )
 _rule(
-    "TS206", "non-string-dict-keys", W, "no",
+    "TS206",
+    "non-string-dict-keys",
+    W,
+    "no",
     "Dict with non-string keys",
     """
 JSON object keys are strings. {1: "a"} comes back as {"1": "a"} from a backend
@@ -324,7 +373,10 @@ tally.enqueue({"1": 10, "2": 20})
 """,
 )
 _rule(
-    "TS207", "non-json-return", B, "no",
+    "TS207",
+    "non-json-return",
+    B,
+    "no",
     "Task returns a value that is not JSON",
     """
 django.tasks stores the return value as JSON. A non-JSON return value makes
@@ -343,7 +395,10 @@ def create_invoice(order_id):
 """,
 )
 _rule(
-    "TS208", "unknown-argument-type", I, "no",
+    "TS208",
+    "unknown-argument-type",
+    I,
+    "no",
     "Argument type could not be worked out (strict mode only)",
     """
 Reported only with --strict. taskshift could not tell whether the value is
@@ -357,7 +412,10 @@ notify.enqueue(payload)  # payload: dict[str, str]
 """,
 )
 _rule(
-    "TS301", "delay-call", I, "yes",
+    "TS301",
+    "delay-call",
+    I,
+    "yes",
     ".delay(...) call",
     """
 task.delay(*args, **kwargs) becomes task.enqueue(*args, **kwargs).
@@ -370,7 +428,10 @@ send_welcome.enqueue(user.pk)
 """,
 )
 _rule(
-    "TS302", "apply-async-call", I, "sometimes",
+    "TS302",
+    "apply-async-call",
+    I,
+    "sometimes",
     ".apply_async(...) call",
     """
 apply_async(args=..., kwargs=..., queue=..., countdown=..., eta=...) becomes
@@ -388,7 +449,10 @@ send_report.using(
 """,
 )
 _rule(
-    "TS303", "deferred-run", I, "sometimes",
+    "TS303",
+    "deferred-run",
+    I,
+    "sometimes",
     "countdown= or eta= (deferred run)",
     """
 countdown= and eta= become run_after=, which must be an aware datetime when
@@ -403,7 +467,10 @@ remind.using(run_after=tomorrow_9am).enqueue(user.pk)
 """,
 )
 _rule(
-    "TS304", "canvas", B, "no",
+    "TS304",
+    "canvas",
+    B,
+    "no",
     "Celery canvas: signatures, chain, group, chord, link",
     """
 .s(), .si(), chain, group, chord, map, starmap, chunks and link= callbacks
@@ -420,7 +487,10 @@ def fetch(url):
 """,
 )
 _rule(
-    "TS305", "async-result", W, "no",
+    "TS305",
+    "async-result",
+    W,
+    "no",
     "AsyncResult, result.get(), result.state",
     """
 Celery's AsyncResult becomes django.tasks' TaskResult: refresh(), status,
@@ -438,8 +508,11 @@ result = export.enqueue(report.pk)
 """,
 )
 _rule(
-    "TS306", "send-task", B, "no",
-    "app.send_task(\"name\") string dispatch",
+    "TS306",
+    "send-task",
+    B,
+    "no",
+    'app.send_task("name") string dispatch',
     """
 send_task dispatches a task by registered name, often one defined in another
 service. django.tasks has no name registry. Import the task and enqueue it, or
@@ -454,7 +527,10 @@ charge.enqueue(order.pk)
 """,
 )
 _rule(
-    "TS307", "direct-call", I, "yes",
+    "TS307",
+    "direct-call",
+    I,
+    "yes",
     "Task called like a function",
     """
 A Celery task can be called directly and runs in the current process. A
@@ -470,7 +546,10 @@ send_welcome.call(user.pk)
 """,
 )
 _rule(
-    "TS308", "enqueue-in-on-commit", I, "no",
+    "TS308",
+    "enqueue-in-on-commit",
+    I,
+    "no",
     "Task enqueued inside transaction.on_commit",
     """
 Informational. The call keeps its on_commit wrapper, which is still the right
@@ -484,7 +563,10 @@ transaction.on_commit(lambda: send_receipt.enqueue(order.pk))
 """,
 )
 _rule(
-    "TS401", "tasks-setting", W, "sometimes",
+    "TS401",
+    "tasks-setting",
+    W,
+    "sometimes",
     "TASKS setting missing or pointing at a development backend",
     """
 Without a TASKS setting django.tasks uses ImmediateBackend, which runs every
@@ -500,7 +582,10 @@ TASKS = {"default": {"BACKEND": "django_tasks_db.DatabaseBackend"}}
 """,
 )
 _rule(
-    "TS402", "periodic-tasks", B, "no",
+    "TS402",
+    "periodic-tasks",
+    B,
+    "no",
     "Celery beat schedule or django-celery-beat",
     """
 django.tasks has no scheduler. Each periodic task listed here needs another
@@ -515,7 +600,10 @@ CELERY_BEAT_SCHEDULE = {"nightly": {"task": "reports.tasks.nightly", "schedule":
 """,
 )
 _rule(
-    "TS403", "celery-signals", W, "no",
+    "TS403",
+    "celery-signals",
+    W,
+    "no",
     "Celery signal receiver",
     """
 Celery signals do not fire for django.tasks. django.tasks sends task_enqueued,
@@ -535,7 +623,10 @@ def report(sender, task_result, **kw):
 """,
 )
 _rule(
-    "TS404", "task-routes", W, "no",
+    "TS404",
+    "task-routes",
+    W,
+    "no",
     "task_routes / CELERY_TASK_ROUTES",
     """
 Routing moves onto the task: give each task queue_name= on @task (or
@@ -550,7 +641,10 @@ def nightly(): ...
 """,
 )
 _rule(
-    "TS405", "celery-leftovers", I, "no",
+    "TS405",
+    "celery-leftovers",
+    I,
+    "no",
     "Celery app, results app or beat app left in the project",
     """
 Informational. Once no task uses Celery, remove the Celery app module, the
@@ -565,7 +659,10 @@ app = Celery("proj")
 """,
 )
 _rule(
-    "TS501", "eager-mode", W, "sometimes",
+    "TS501",
+    "eager-mode",
+    W,
+    "sometimes",
     "Celery eager mode in tests",
     """
 CELERY_TASK_ALWAYS_EAGER does nothing for django.tasks. Tests that relied on it
@@ -583,7 +680,10 @@ def test_signup(self): ...
 """,
 )
 _rule(
-    "TS502", "mocked-task-method", W, "no",
+    "TS502",
+    "mocked-task-method",
+    W,
+    "no",
     "Mock of task.delay / task.apply_async",
     """
 django.tasks Task objects are frozen dataclasses, so patch("app.tasks.send.enqueue")
@@ -602,7 +702,10 @@ def test_checkout(self):
 """,
 )
 _rule(
-    "TS503", "celery-test-fixtures", I, "no",
+    "TS503",
+    "celery-test-fixtures",
+    I,
+    "no",
     "Celery pytest fixtures or test helpers",
     """
 Informational. celery_app, celery_worker and celery.contrib.testing helpers
@@ -784,18 +887,51 @@ class Checker:
                         fixable=True,
                     )
             elif key == "base":
-                self.add("TS108", f"base={pf.code(value)}: custom Task classes have no django.tasks equivalent", pf, value, task=name)
+                self.add(
+                    "TS108",
+                    f"base={pf.code(value)}: custom Task classes have no django.tasks equivalent",
+                    pf,
+                    value,
+                    task=name,
+                )
             elif key in RETRY_OPTIONS:
                 self.add("TS104", f"{key}= on {task.name}: django.tasks has no retries", pf, value, task=name)
             elif key in LIMIT_OPTIONS:
                 if key == "expires":
-                    self.add("TS105", f"expires= on {task.name}: expired tasks are no longer dropped", pf, value, severity=W, task=name)
+                    self.add(
+                        "TS105",
+                        f"expires= on {task.name}: expired tasks are no longer dropped",
+                        pf,
+                        value,
+                        severity=W,
+                        task=name,
+                    )
                 else:
-                    self.add("TS105", f"{key}= on {task.name}: django.tasks has no {key.replace('_', ' ')}", pf, value, task=name)
+                    self.add(
+                        "TS105",
+                        f"{key}= on {task.name}: django.tasks has no {key.replace('_', ' ')}",
+                        pf,
+                        value,
+                        task=name,
+                    )
             elif key in DROPPABLE_OPTIONS:
-                self.add("TS106", f"{key}= has no meaning for django.tasks and is dropped", pf, value, severity=I, task=name, fixable=True)
+                self.add(
+                    "TS106",
+                    f"{key}= has no meaning for django.tasks and is dropped",
+                    pf,
+                    value,
+                    severity=I,
+                    task=name,
+                    fixable=True,
+                )
             elif key in WORKER_OPTIONS:
-                self.add("TS106", f"{key}= on {task.name}: check whether the {self.target.name} backend gives the same behaviour", pf, value, task=name)
+                self.add(
+                    "TS106",
+                    f"{key}= on {task.name}: check whether the {self.target.name} backend gives the same behaviour",
+                    pf,
+                    value,
+                    task=name,
+                )
             elif key not in handled:
                 self.add("TS106", f"{key}= on {task.name} is not a django.tasks option", pf, value, task=name)
         if task.bound:
@@ -822,7 +958,7 @@ class Checker:
         elif "retry" not in uses:
             self.add(
                 "TS103",
-                f"bind=True becomes takes_context=True with a first parameter named context",
+                "bind=True becomes takes_context=True with a first parameter named context",
                 pf,
                 bind,
                 task=name,
@@ -895,11 +1031,19 @@ class Checker:
         if task.migrated:
             return
         if method == "delay":
-            self.add("TS301", f"{task.name}.delay() becomes {task.name}.enqueue()", pf, call.func, task=name, fixable=True)
+            self.add(
+                "TS301", f"{task.name}.delay() becomes {task.name}.enqueue()", pf, call.func, task=name, fixable=True
+            )
         elif method == "apply_async":
             self._check_apply_async(site, pf, task)
         elif method in CANVAS_METHODS:
-            self.add("TS304", f"{task.name}.{method}() builds a Celery signature; django.tasks has no canvas", pf, call.func, task=name)
+            self.add(
+                "TS304",
+                f"{task.name}.{method}() builds a Celery signature; django.tasks has no canvas",
+                pf,
+                call.func,
+                task=name,
+            )
         elif method == "apply":
             self.add(
                 "TS307",
@@ -919,7 +1063,13 @@ class Checker:
                 fixable=True,
             )
         if site.in_on_commit and method in ("delay", "apply_async"):
-            self.add("TS308", f"{task.name} is enqueued inside transaction.on_commit; the wrapper is kept", pf, call.func, task=name)
+            self.add(
+                "TS308",
+                f"{task.name} is enqueued inside transaction.on_commit; the wrapper is kept",
+                pf,
+                call.func,
+                task=name,
+            )
 
     def _check_apply_async(self, site: CallSite, pf: ParsedFile, task: TaskDef) -> None:
         call = site.call
@@ -935,7 +1085,13 @@ class Checker:
             if key in APPLY_ASYNC_FIXABLE:
                 continue
             if key in APPLY_ASYNC_CALLBACKS:
-                self.add("TS304", f"{key}= callback on {task.name}.apply_async(): django.tasks has no callbacks", pf, arg, task=name)
+                self.add(
+                    "TS304",
+                    f"{key}= callback on {task.name}.apply_async(): django.tasks has no callbacks",
+                    pf,
+                    arg,
+                    task=name,
+                )
                 problems.append(f"{key}=")
             elif key == "priority":
                 if self.target.supports_priority:
@@ -991,7 +1147,8 @@ class Checker:
         fixable = not problems
         self.add(
             "TS302",
-            f"{task.name}.apply_async() becomes {task.name}.using(...).enqueue(...)" if fixable
+            f"{task.name}.apply_async() becomes {task.name}.using(...).enqueue(...)"
+            if fixable
             else f"{task.name}.apply_async() needs a person: {', '.join(dict.fromkeys(problems))}",
             pf,
             call.func,
@@ -1012,32 +1169,27 @@ class Checker:
             kwargs_expr = keywords.get("kwargs", positional[1].value if len(positional) > 1 else None)
             if isinstance(args_expr, cst.Tuple | cst.List):
                 values.extend(e.value for e in args_expr.elements if not isinstance(e, cst.StarredElement))
-            elif args_expr is not None:
-                values.append(args_expr) if not isinstance(args_expr, cst.Name) else None
+            elif args_expr is not None and not isinstance(args_expr, cst.Name):
+                values.append(args_expr)
             if isinstance(kwargs_expr, cst.Dict):
-                values.extend(
-                    e.value for e in kwargs_expr.elements if isinstance(e, cst.DictElement)
-                )
+                values.extend(e.value for e in kwargs_expr.elements if isinstance(e, cst.DictElement))
         else:
             values.extend(a.value for a in call.args if not a.star)
-        kind = "passed to" if site.method != "direct" else "passed to"
+        if site.method == "direct":
+            return  # a direct call runs in-process and serialises nothing
         for value in values:
             tag = inf.infer(value)
             if is_problem(tag):
-                if site.method == "direct" and tag in ("tuple", "bytes", "bytearray", "nonstr_key"):
-                    continue  # a direct call does not serialise anything
-                if site.method == "direct":
-                    continue
                 self.add(
                     CODE_FOR_TAG[tag],
-                    f"{describe(tag)} {kind} {task.name}: {pf.code(value)}",
+                    f"{describe(tag)} passed to {task.name}: {pf.code(value)}",
                     pf,
                     value,
                     severity=self._severity_for(tag),
                     task=site.task,
                     suggestion=SUGGESTION_FOR_TAG[tag],
                 )
-            elif tag == UNKNOWN and self.strict and site.method != "direct":
+            elif tag == UNKNOWN and self.strict:
                 self.add(
                     "TS208",
                     f"could not tell whether {pf.code(value)} passed to {task.name} is JSON",
@@ -1081,9 +1233,19 @@ class Checker:
                 msg += f"; nearest: {mapped}" if mapped else "; no equivalent"
                 self.add("TS403", msg, pf, use.node, suggestion=suggestion)
             elif use.kind == "periodic":
-                self.add("TS402", "add_periodic_task() schedules with Celery beat; django.tasks has no scheduler", pf, use.node)
+                self.add(
+                    "TS402",
+                    "add_periodic_task() schedules with Celery beat; django.tasks has no scheduler",
+                    pf,
+                    use.node,
+                )
             elif use.kind == "class_task":
-                self.add("TS108", f"class {use.detail} derives from celery.Task; django.tasks has no task classes", pf, use.node)
+                self.add(
+                    "TS108",
+                    f"class {use.detail} derives from celery.Task; django.tasks has no task classes",
+                    pf,
+                    use.node,
+                )
             elif use.kind == "patch":
                 self.add(
                     "TS502",
@@ -1097,12 +1259,12 @@ class Checker:
                 continue
             apps_reported.add(app)
             module, _, var = app.rpartition(".")
-            pf = next((f for f in self.a.project.files if f.source.module == module), None)
-            if pf is None:
+            app_file = next((f for f in self.a.project.files if f.source.module == module), None)
+            if app_file is None:
                 continue
-            node = _find_assign(pf.tree, var)
+            node = _find_assign(app_file.tree, var)
             if node is not None:
-                self.add("TS405", f"Celery app {var} in {module}: remove it once no task uses Celery", pf, node)
+                self.add("TS405", f"Celery app {var} in {module}: remove it once no task uses Celery", app_file, node)
 
     # -- settings ---------------------------------------------------------------
 
@@ -1123,7 +1285,9 @@ class Checker:
                 )
         for pf, node, app in self.a.installed_apps:
             if app.startswith("django_celery_beat"):
-                self.add("TS402", "django_celery_beat is installed: its periodic tasks need another scheduler", pf, node)
+                self.add(
+                    "TS402", "django_celery_beat is installed: its periodic tasks need another scheduler", pf, node
+                )
             else:
                 self.add("TS405", f"{app} is installed: remove it with its tables once Celery is gone", pf, node)
         self._tasks_setting(bool(celery_tasks or [t for t in self.a.tasks.values()]))
@@ -1140,7 +1304,11 @@ class Checker:
                 and _is_true(use.value)
                 and not has_tasks
             )
-        elif use.name in ("CELERY_TASK_EAGER_PROPAGATES", "CELERY_EAGER_PROPAGATES_EXCEPTIONS", "task_eager_propagates") and use.form in ("module", "keyword"):
+        elif use.name in (
+            "CELERY_TASK_EAGER_PROPAGATES",
+            "CELERY_EAGER_PROPAGATES_EXCEPTIONS",
+            "task_eager_propagates",
+        ) and use.form in ("module", "keyword"):
             fixable = False
         self.add(
             "TS501",
@@ -1157,8 +1325,9 @@ class Checker:
             for el in value.elements:
                 if not isinstance(el, cst.DictElement):
                     continue
-                key = el.key.evaluated_value if isinstance(el.key, cst.SimpleString) else use.pf.code(el.key)
-                task_name = None
+                raw = el.key.evaluated_value if isinstance(el.key, cst.SimpleString) else None
+                key = raw if isinstance(raw, str) else use.pf.code(el.key)
+                task_name: str | None = None
                 if isinstance(el.value, cst.Dict):
                     for inner in el.value.elements:
                         if (
@@ -1166,6 +1335,7 @@ class Checker:
                             and isinstance(inner.key, cst.SimpleString)
                             and inner.key.evaluated_value == "task"
                             and isinstance(inner.value, cst.SimpleString)
+                            and isinstance(inner.value.evaluated_value, str)
                         ):
                             task_name = inner.value.evaluated_value
                 entries.append((el, key, task_name))
@@ -1232,11 +1402,7 @@ class Checker:
 
 def main_settings_file(analysis: Analysis) -> ParsedFile | None:
     """The settings module a TASKS block should go into."""
-    candidates = [
-        pf
-        for pf in analysis.settings_files
-        if not pf.source.is_test_settings
-    ]
+    candidates = [pf for pf in analysis.settings_files if not pf.source.is_test_settings]
     if not candidates:
         return None
 

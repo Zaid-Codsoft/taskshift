@@ -163,7 +163,12 @@ def test_syntax_error_file_is_reported_not_fatal(project):
 
 def test_deeply_nested_file_does_not_crash(project):
     deep = "x = " + "(" * 400 + "1" + ")" * 400 + "\n"
-    r = project({"a/deep.py": "import celery\n" + deep, "a/tasks.py": "from celery import shared_task\n@shared_task\ndef t(): ...\n"})
+    r = project(
+        {
+            "a/deep.py": "import celery\n" + deep,
+            "a/tasks.py": "from celery import shared_task\n@shared_task\ndef t(): ...\n",
+        }
+    )
     assert "a.tasks.t" in r.analysis.tasks
 
 

@@ -5,8 +5,8 @@ from pathlib import Path
 
 import libcst as cst
 import pytest
-from conftest import write_project
 
+from conftest import write_project
 from taskshift.cli import main
 from taskshift.config import Config
 from taskshift.engine import scan
@@ -288,7 +288,10 @@ def test_cli_diff_does_not_write(tmp_path, capsys):
 def test_tasks_block_uses_target_backend(tmp_path, target):
     out = run_fix(
         tmp_path,
-        {"proj/settings.py": "INSTALLED_APPS = ['a']\n", "a/tasks.py": "from celery import shared_task\n\n@shared_task\ndef t(): ...\n"},
+        {
+            "proj/settings.py": "INSTALLED_APPS = ['a']\n",
+            "a/tasks.py": "from celery import shared_task\n\n@shared_task\ndef t(): ...\n",
+        },
         target=target,
     )
     assert resolve_target(target).backend_path in out["proj/settings.py"]

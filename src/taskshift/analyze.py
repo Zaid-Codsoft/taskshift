@@ -19,7 +19,7 @@ import libcst as cst
 from libcst.metadata import GlobalScope, ScopeProvider
 
 from taskshift.models import CallSite, Param, Span, TaskDef
-from taskshift.project import ParsedFile, Project
+from taskshift.project import ParsedFile, Project, parse_pending
 
 CALL_METHODS = {
     "delay",
@@ -212,89 +212,21 @@ def _is_true(node: cst.BaseExpression | None) -> bool:
     return isinstance(node, cst.Name) and node.value == "True"
 
 
-class _ModuleLevelCollector(cst.CSTVisitor):
-    """Aliases, Celery apps, classes and models defined at module level."""
-
-    def __init__(self, analysis: Analysis, pf: ParsedFile) -> None:
-        self.a = analysis
-        self.pf = pf
-        self.depth = 0
-        self.class_bases: dict[str, set[str]] = {}
-
-    def visit_FunctionDef(self, node: cst.FunctionDef) -> bool:
-        return False
-
-    def visit_ClassDef(self, node: cst.ClassDef) -> bool:
-        qname = f"{self.pf.source.module}.{node.name.value}"
-        bases: set[str] = set()
-        for arg in node.bases:
-            for name in self.pf.qualified_names(arg.value):
-                bases.add(name)
-        self.class_bases[qname] = bases
-        self.a.classes.add(qname)
-        return False
-
-    def visit_ImportFrom(self, node: cst.ImportFrom) -> None:
-        if isinstance(node.names, cst.ImportStar):
-            return
-        module = self._import_module(node)
-        if module is None:
-            return
-        for alias in node.names:
-            name = _dotted(alias.name)
-            if name is None:
-                continue
-            local = alias.asname.name.value if alias.asname and isinstance(alias.asname.name, cst.Name) else name
-            self.a.aliases[f"{self.pf.source.module}.{local}"] = f"{module}.{name}"
-
-    def _import_module(self, node: cst.ImportFrom) -> str | None:
-        base = _dotted(node.module) if node.module else ""
-        if base is None:
-            return None
-        dots = len(node.relative)
-        if not dots:
-            return base
-        package_parts = self.pf.source.package.split(".") if self.pf.source.package else []
-        if dots > 1:
-            package_parts = package_parts[: len(package_parts) - (dots - 1)]
-        prefix = ".".join(package_parts)
-        if base:
-            return f"{prefix}.{base}" if prefix else base
-        return prefix or None
-
-    def visit_Assign(self, node: cst.Assign) -> None:
-        value = node.value
-        for target in node.targets:
-            if not isinstance(target.target, cst.Name):
-                continue
-            local = f"{self.pf.source.module}.{target.target.value}"
-            if isinstance(value, cst.Call):
-                if self.pf.qualified_names(value.func) & {"celery.Celery", "celery.app.base.Celery"}:
-                    self.a.apps.add(local)
-            elif isinstance(value, cst.Name | cst.Attribute):
-                names = self.pf.qualified_names(value)
-                if len(names) == 1:
-                    target_name = next(iter(names))
-                    if target_name != local:
-                        self.a.aliases[local] = target_name
-
-
 def _collect_module_level(analysis: Analysis) -> None:
-    class_bases: dict[str, set[str]] = {}
-    for pf in analysis.project.files:
-        collector = _ModuleLevelCollector(analysis, pf)
-        pf.tree.visit(collector)
-        class_bases.update(collector.class_bases)
+    facts = analysis.project.facts
+    analysis.aliases.update(facts.aliases)
+    analysis.apps |= facts.apps
+    analysis.classes |= set(facts.class_bases)
     # Models: classes whose bases reach django.db.models.Model, to a fixpoint.
     models = set(KNOWN_MODELS)
+    resolved_bases = {cls: {analysis.resolve(b) for b in bases} for cls, bases in facts.class_bases.items()}
     changed = True
     while changed:
         changed = False
-        for cls, bases in class_bases.items():
+        for cls, bases in resolved_bases.items():
             if cls in models:
                 continue
-            resolved = {analysis.resolve(b) for b in bases}
-            if resolved & MODEL_BASES or resolved & models:
+            if bases & MODEL_BASES or bases & models:
                 models.add(cls)
                 changed = True
     analysis.models = models
@@ -314,9 +246,7 @@ class _TaskCollector(cst.CSTVisitor):
         for arg in node.bases:
             bases |= {self.a.resolve(n) for n in self.pf.qualified_names(arg.value)}
         if bases & {"celery.Task", "celery.app.task.Task", "celery.task.Task"}:
-            self.a.usages.append(
-                Usage("class_task", node.name.value, self.pf, node.name)
-            )
+            self.a.usages.append(Usage("class_task", node.name.value, self.pf, node.name))
 
     def leave_ClassDef(self, original_node: cst.ClassDef) -> None:
         self.class_stack.pop()
@@ -359,8 +289,10 @@ class _TaskCollector(cst.CSTVisitor):
         scope = self.pf.metadata[ScopeProvider].get(node)
         module_level = isinstance(scope, GlobalScope)
         qual_parts = [*self.func_stack, *self.class_stack]
-        qualname = f"{self.pf.source.module}.{node.name.value}" if module_level else (
-            f"{self.pf.source.module}.{'.'.join([*self.class_stack, *self.func_stack, node.name.value])}"
+        qualname = (
+            f"{self.pf.source.module}.{node.name.value}"
+            if module_level
+            else (f"{self.pf.source.module}.{'.'.join([*self.class_stack, *self.func_stack, node.name.value])}")
         )
         del qual_parts
         options: dict[str, cst.BaseExpression] = {}
@@ -371,7 +303,9 @@ class _TaskCollector(cst.CSTVisitor):
         params: list[Param] = []
         p = node.params
         for param in [*p.posonly_params, *p.params]:
-            params.append(Param(param.name.value, param.annotation.annotation if param.annotation else None, "positional"))
+            params.append(
+                Param(param.name.value, param.annotation.annotation if param.annotation else None, "positional")
+            )
         if isinstance(p.star_arg, cst.Param):
             params.append(Param(p.star_arg.name.value, None, "vararg"))
         for param in p.kwonly_params:
@@ -516,8 +450,10 @@ class _UsageCollector(cst.CSTVisitor):
                     return
             if method == "send_task":
                 base = self._resolve_names(func.value)
-                if base & self.a.apps or base & {"celery.current_app"} or any(
-                    b.rsplit(".", 1)[-1] in ("app", "celery_app") for b in base
+                if (
+                    base & self.a.apps
+                    or base & {"celery.current_app"}
+                    or any(b.rsplit(".", 1)[-1] in ("app", "celery_app") for b in base)
                 ):
                     detail = ""
                     if node.args and isinstance(node.args[0].value, cst.SimpleString):
@@ -593,17 +529,17 @@ class _UsageCollector(cst.CSTVisitor):
             if isinstance(target, str):
                 head, _, method = target.rpartition(".")
                 if method in ("delay", "apply_async", "s", "si"):
-                    task = self.a.resolve(head)
-                    if task in self.a.tasks:
-                        self.a.usages.append(Usage("patch", target, self.pf, node, task=task))
+                    resolved = self.a.resolve(head)
+                    if resolved in self.a.tasks:
+                        self.a.usages.append(Usage("patch", target, self.pf, node, task=resolved))
             return
         # patch.object(task, "delay")
         if len(args) >= 2 and isinstance(args[1].value, cst.SimpleString):
-            method = args[1].value.evaluated_value
-            if method in ("delay", "apply_async", "s", "si"):
-                task = self._task_for(first)
-                if task is not None:
-                    self.a.usages.append(Usage("patch", f"{task}.{method}", self.pf, node, task=task))
+            attr = args[1].value.evaluated_value
+            if isinstance(attr, str) and attr in ("delay", "apply_async", "s", "si"):
+                owner = self._task_for(first)
+                if owner is not None:
+                    self.a.usages.append(Usage("patch", f"{owner}.{attr}", self.pf, node, task=owner))
 
     def visit_Assign(self, node: cst.Assign) -> None:
         for target in node.targets:
@@ -648,7 +584,6 @@ class _UsageCollector(cst.CSTVisitor):
                 app = v.evaluated_value
                 if isinstance(app, str) and app.split(".")[0] in CELERY_APPS:
                     self.a.installed_apps.append((self.pf, v, app))
-
 
 
 class _ConfUpdateCollector(cst.CSTVisitor):
@@ -720,21 +655,65 @@ class _ResultUseCollector(cst.CSTVisitor):
 
 
 def analyze(project: Project) -> Analysis:
+    """Parse the selected files and collect everything the rules need.
+
+    Files are parsed one at a time and a file is kept only when something in
+    it matters (a task, a call site, a setting, a Celery construct), so memory
+    stays proportional to the Celery code, not to the size of the project.
+    """
     analysis = Analysis(project=project)
     _collect_module_level(analysis)
-    for pf in project.files:
+    task_files = project.facts.task_files
+    pending = list(project.pending)
+    project.pending = []
+    defining = [s for s in pending if s.relpath in task_files]
+    others = [s for s in pending if s.relpath not in task_files]
+    parsed_defining: list[ParsedFile] = []
+    for source in defining:
+        pf = parse_pending(project, source)
+        if pf is None:
+            continue
         pf.tree.visit(_TaskCollector(analysis, pf))
-    for pf in project.files:
-        pf.tree.visit(_UsageCollector(analysis, pf))
-        pf.tree.visit(_ConfUpdateCollector(analysis, pf))
-        if pf.source.is_settings:
-            analysis.settings_files.append(pf)
-    by_file: dict[int, dict[int, str]] = {}
-    for site in analysis.calls:
-        if site.method in ("delay", "apply_async"):
-            by_file.setdefault(id(analysis.call_files[id(site)]), {})[id(site.call)] = site.task
-    for pf in project.files:
-        nodes = by_file.get(id(pf))
-        if nodes:
-            pf.tree.visit(_ResultUseCollector(analysis, pf, nodes))
+        parsed_defining.append(pf)
+    for pf in parsed_defining:
+        _collect_usages(analysis, pf)
+        project.files.append(pf)
+    for source in others:
+        pf = parse_pending(project, source)
+        if pf is None:
+            continue
+        pf.tree.visit(_TaskCollector(analysis, pf))  # a task the ast pass did not flag
+        if _collect_usages(analysis, pf) or "celery" in source.text.lower() or source.is_settings:
+            project.files.append(pf)
+        else:
+            source.text = ""
+            source.tree = None
     return analysis
+
+
+def _collect_usages(analysis: Analysis, pf: ParsedFile) -> bool:
+    """Run the per-file collectors; return whether anything was found."""
+    before = (
+        len(analysis.calls),
+        len(analysis.usages),
+        len(analysis.settings),
+        len(analysis.tasks_settings),
+        len(analysis.installed_apps),
+    )
+    pf.tree.visit(_UsageCollector(analysis, pf))
+    pf.tree.visit(_ConfUpdateCollector(analysis, pf))
+    if pf.source.is_settings:
+        analysis.settings_files.append(pf)
+    nodes = {
+        id(site.call): site.task for site in analysis.calls[before[0] :] if site.method in ("delay", "apply_async")
+    }
+    if nodes:
+        pf.tree.visit(_ResultUseCollector(analysis, pf, nodes))
+    after = (
+        len(analysis.calls),
+        len(analysis.usages),
+        len(analysis.settings),
+        len(analysis.tasks_settings),
+        len(analysis.installed_apps),
+    )
+    return after != before or any(t.path == pf.source.relpath for t in analysis.tasks.values())

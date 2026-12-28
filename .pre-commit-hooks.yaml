@@ -1,0 +1,8 @@
+- id: taskshift
+  name: taskshift
+  description: "Find what breaks when moving from Celery to django.tasks"
+  entry: taskshift check
+  language: python
+  types: [python]
+  pass_filenames: false
+  require_serial: true

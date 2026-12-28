@@ -205,13 +205,14 @@ def cmd_fix(args: argparse.Namespace) -> int:
 def cmd_explain(args: argparse.Namespace) -> int:
     if args.list or not args.code:
         for code, rule in RULES.items():
-            print(f"{code}  {str(rule.severity):8s} fix:{rule.fixable:9s} {rule.summary}")
+            print(f"{code}  {rule.severity!s:8s} fix:{rule.fixable:9s} {rule.summary}")
         return EXIT_OK
     code = args.code.upper()
-    rule = RULES.get(code)
-    if rule is None:
+    found = RULES.get(code)
+    if found is None:
         print(f"taskshift: unknown rule {args.code!r}; see `taskshift explain --list`", file=sys.stderr)
         return EXIT_ERROR
+    rule = found
     print(f"{rule.code} {rule.name}")
     print(f"Severity: {rule.severity}    Auto-fix: {rule.fixable}")
     print()

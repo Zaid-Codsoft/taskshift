@@ -131,6 +131,8 @@ class SourceFile:
     def is_settings(self) -> bool:
         parts = self.relpath.lower().split("/")
         name = parts[-1]
-        return name in ("settings.py", "settings_test.py", "test_settings.py") or (
-            len(parts) >= 2 and parts[-2] == "settings"
-        ) or name.endswith("_settings.py")
+        return (
+            name in ("settings.py", "settings_test.py", "test_settings.py")
+            or (len(parts) >= 2 and parts[-2] == "settings")
+            or name.endswith("_settings.py")
+        )

@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import pytest
-from conftest import by_code, codes
 
+from conftest import by_code, codes
 from taskshift.models import Severity
 from taskshift.rules import RULES
 
@@ -133,7 +133,9 @@ def test_argument_serialisation(project):
 
 def test_tuple_is_warning_decimal_is_blocker(project):
     files = task_module("@shared_task\ndef t(x): ...\n")
-    files["a/views.py"] = "from decimal import Decimal\nfrom .tasks import t\n\ndef v():\n    t.delay((1,))\n    t.delay(Decimal(1))\n"
+    files["a/views.py"] = (
+        "from decimal import Decimal\nfrom .tasks import t\n\ndef v():\n    t.delay((1,))\n    t.delay(Decimal(1))\n"
+    )
     r = project(files)
     sev = {f.code: f.severity for f in r.findings}
     assert sev["TS205"] is Severity.WARNING
@@ -304,7 +306,9 @@ def test_tests_eager_and_mocks_and_fixtures(project):
 
 def test_direct_call_and_apply(project):
     files = task_module("@shared_task\ndef t(x): ...\n")
-    files["a/views.py"] = "from . import tasks\nfrom .tasks import t\n\ndef v():\n    t(1)\n    tasks.t(2)\n    t.apply(args=(1,))\n"
+    files["a/views.py"] = (
+        "from . import tasks\nfrom .tasks import t\n\ndef v():\n    t(1)\n    tasks.t(2)\n    t.apply(args=(1,))\n"
+    )
     r = project(files)
     ts307 = by_code(r.findings, "TS307")
     assert [(f.span.line, f.fixable) for f in ts307] == [(5, True), (6, True), (7, False)]

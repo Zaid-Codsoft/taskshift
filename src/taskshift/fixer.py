@@ -9,6 +9,7 @@ the code never ends up half Celery, half django.tasks.
 from __future__ import annotations
 
 import difflib
+import functools
 import keyword
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -81,12 +82,8 @@ def migratable_tasks(
 
 def _global_bindings(pf: ParsedFile) -> dict[str, set[str]]:
     """Names bound at module level and the qualified names they stand for."""
-    scope = None
-    for node, s in pf.metadata[ScopeProvider].items():
-        if isinstance(s, GlobalScope):
-            scope = s
-            break
-    if scope is None:
+    scope = pf.metadata[ScopeProvider].get(pf.tree)
+    if not isinstance(scope, GlobalScope):
         return {}
     out: dict[str, set[str]] = {}
     for assignment in scope.assignments:
@@ -179,7 +176,7 @@ class _FileTransformer(cst.CSTTransformer):
         if task is None:
             return updated_node
         decorators = []
-        for original_dec, dec in zip(original_node.decorators, updated_node.decorators):
+        for original_dec, dec in zip(original_node.decorators, updated_node.decorators, strict=True):
             if original_dec is task.decorator:
                 decorators.append(self._new_decorator(task, dec))
             else:
@@ -262,19 +259,19 @@ class _FileTransformer(cst.CSTTransformer):
         if isinstance(kwargs_expr, cst.Dict) and all(
             isinstance(el, cst.StarredDictElement)
             or (
-                isinstance(el.key, cst.SimpleString)
+                isinstance(el, cst.DictElement)
+                and isinstance(el.key, cst.SimpleString)
                 and isinstance(el.key.evaluated_value, str)
                 and el.key.evaluated_value.isidentifier()
                 and not keyword.iskeyword(el.key.evaluated_value)
             )
             for el in kwargs_expr.elements
         ):
-            for el in kwargs_expr.elements:
-                if isinstance(el, cst.StarredDictElement):
-                    enqueue_args.append(_arg(el.value, star="**"))
-                else:
-                    key = el.key.evaluated_value  # type: ignore[union-attr]
-                    enqueue_args.append(_arg(el.value, str(key)))
+            for item in kwargs_expr.elements:
+                if isinstance(item, cst.StarredDictElement):
+                    enqueue_args.append(_arg(item.value, star="**"))
+                elif isinstance(item, cst.DictElement) and isinstance(item.key, cst.SimpleString):
+                    enqueue_args.append(_arg(item.value, str(item.key.evaluated_value)))
         elif kwargs_expr is not None and not (isinstance(kwargs_expr, cst.Name) and kwargs_expr.value == "None"):
             enqueue_args.append(_arg(kwargs_expr, star="**"))
 
@@ -340,7 +337,9 @@ def _add_installed_app(tree: cst.Module, app: str) -> tuple[cst.Module, bool]:
             nonlocal done
             if done:
                 return updated_node
-            if not any(isinstance(t.target, cst.Name) and t.target.value == "INSTALLED_APPS" for t in updated_node.targets):
+            if not any(
+                isinstance(t.target, cst.Name) and t.target.value == "INSTALLED_APPS" for t in updated_node.targets
+            ):
                 return updated_node
             value = updated_node.value
             if not isinstance(value, cst.List | cst.Tuple) or not value.elements:
@@ -386,14 +385,13 @@ def fix(
             calls_by_file[id(analysis.file_for_call(site))][id(site.call)] = site
 
     eager_by_file: dict[int, dict[int, SettingUse]] = defaultdict(dict)
-    eager_fixable = {
-        (f.path, f.span.line, f.span.column) for f in findings if f.code == "TS501" and f.fixable
-    }
+    eager_fixable = {(f.path, f.span.line, f.span.column) for f in findings if f.code == "TS501" and f.fixable}
     for use in analysis.settings:
         span = use.pf.span(use.node)
-        if (use.pf.source.relpath, span.line, span.column) in eager_fixable:
-            if writable is None or use.pf.source.relpath in writable:
-                eager_by_file[id(use.pf)][id(use.node)] = use
+        if (use.pf.source.relpath, span.line, span.column) in eager_fixable and (
+            writable is None or use.pf.source.relpath in writable
+        ):
+            eager_by_file[id(use.pf)][id(use.node)] = use
 
     settings_pf: ParsedFile | None = None
     if any(f.code == "TS401" and f.fixable for f in findings) and ok:
@@ -409,7 +407,9 @@ def fix(
         if not tasks and not calls and not eager and pf is not settings_pf:
             continue
         try:
-            after = run_with_large_stack(lambda: _fix_file(pf, tasks, calls, eager, target, pf is settings_pf))
+            after = run_with_large_stack(
+                functools.partial(_fix_file, pf, tasks, calls, eager, target, pf is settings_pf)
+            )
         except Exception as exc:  # a fixer bug must not write a broken file
             result.errors.append(f"{pf.source.relpath}: could not rewrite ({type(exc).__name__}: {exc})")
             continue
