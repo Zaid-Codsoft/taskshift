@@ -74,7 +74,7 @@ cookiecutter-django to Saleor, edx-platform, Weblate and PostHog: 1,291 Celery
 tasks in all. `taskshift fix` moved 213 of them. On every project it ran on,
 each rewritten file still parses and a second run changes nothing. In a hand
 check of 45 randomly drawn blockers, all 45 were real. Per-project numbers and
-how they were measured are in [docs/validation.md](docs/validation.md).
+how they were measured are in [docs/validation.md](https://github.com/Zaid-Codsoft/taskshift/blob/main/docs/validation.md).
 
 ## Rules
 
@@ -86,7 +86,7 @@ how they were measured are in [docs/validation.md](docs/validation.md).
 | Project setup | TS401 to TS405 | missing `TASKS`, beat schedules, signals, task routes, leftover Celery apps |
 | Tests | TS501 to TS503 | eager mode, mocks of `.delay`, Celery pytest fixtures |
 
-The full reference with examples is in [docs/rules.md](docs/rules.md).
+The full reference with examples is in [docs/rules.md](https://github.com/Zaid-Codsoft/taskshift/blob/main/docs/rules.md).
 
 ## Targets
 

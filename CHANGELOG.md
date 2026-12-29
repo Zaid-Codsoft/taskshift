@@ -17,3 +17,5 @@ First release.
 - GitHub Action and pre-commit hook.
 - Fully static: never imports the project. A cheap `ast` pass picks the files worth a
   full libcst parse, so large code bases stay fast and small in memory.
+- Tested on 16 open-source Django projects (1,291 Celery tasks); see
+  `docs/validation.md`.
