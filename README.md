@@ -67,6 +67,15 @@ part of the test suite. Run your formatter and import sorter afterwards.
 the 16-project test corpus the largest (PostHog, about 28,000 Python files)
 takes about 10 minutes and under 1 GB. `fix` keeps the files it may rewrite.
 
+## Tested on real projects
+
+taskshift was run on 16 open-source Django projects that use Celery, from
+cookiecutter-django to Saleor, edx-platform, Weblate and PostHog: 1,291 Celery
+tasks in all. `taskshift fix` moved 213 of them. On every project it ran on,
+each rewritten file still parses and a second run changes nothing. In a hand
+check of 45 randomly drawn blockers, all 45 were real. Per-project numbers and
+how they were measured are in [docs/validation.md](docs/validation.md).
+
 ## Rules
 
 | Group | Codes | Examples |

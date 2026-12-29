@@ -1,0 +1,556 @@
+{
+  "cookiecutter/cookiecutter-django": {
+    "commit": "23f1fb8c3613",
+    "seconds": 1.1,
+    "peak_mb": 50,
+    "findings": 4,
+    "by_severity": {
+      "info": 2,
+      "warning": 2
+    },
+    "by_code": {
+      "TS101": 1,
+      "TS401": 1,
+      "TS403": 1,
+      "TS405": 1
+    },
+    "celery_tasks": 1,
+    "fix": {
+      "summary": "Moved 0 task(s) to django.tasks in 0 file(s); 1 task(s) need a person.",
+      "files_changed": 0,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "openwisp/openwisp-controller": {
+    "commit": "227fc06c3ca4",
+    "seconds": 15.5,
+    "peak_mb": 94,
+    "findings": 224,
+    "by_severity": {
+      "info": 131,
+      "warning": 60,
+      "blocker": 33
+    },
+    "by_code": {
+      "TS101": 28,
+      "TS103": 8,
+      "TS104": 6,
+      "TS105": 12,
+      "TS108": 8,
+      "TS109": 1,
+      "TS204": 4,
+      "TS301": 40,
+      "TS306": 1,
+      "TS307": 60,
+      "TS308": 17,
+      "TS401": 1,
+      "TS402": 1,
+      "TS405": 1,
+      "TS501": 6,
+      "TS502": 30
+    },
+    "celery_tasks": 28,
+    "fix": {
+      "summary": "Moved 0 task(s) to django.tasks in 0 file(s); 28 task(s) need a person.",
+      "files_changed": 0,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "paperless-ngx/paperless-ngx": {
+    "commit": "63f3258b67a5",
+    "seconds": 39.3,
+    "peak_mb": 135,
+    "findings": 484,
+    "by_severity": {
+      "warning": 245,
+      "blocker": 70,
+      "info": 169
+    },
+    "by_code": {
+      "TS101": 27,
+      "TS103": 6,
+      "TS104": 16,
+      "TS106": 3,
+      "TS109": 1,
+      "TS202": 2,
+      "TS203": 4,
+      "TS204": 24,
+      "TS205": 1,
+      "TS207": 2,
+      "TS301": 1,
+      "TS302": 48,
+      "TS303": 3,
+      "TS304": 24,
+      "TS305": 25,
+      "TS307": 168,
+      "TS401": 1,
+      "TS402": 1,
+      "TS403": 8,
+      "TS405": 1,
+      "TS501": 6,
+      "TS502": 112
+    },
+    "celery_tasks": 27,
+    "fix": {
+      "summary": "Moved 5 task(s) to django.tasks in 13 file(s); 22 task(s) need a person.",
+      "files_changed": 13,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "wger-project/wger": {
+    "commit": "d4ce46b9e8ea",
+    "seconds": 7.5,
+    "peak_mb": 69,
+    "findings": 106,
+    "by_severity": {
+      "warning": 6,
+      "info": 75,
+      "blocker": 25
+    },
+    "by_code": {
+      "TS101": 22,
+      "TS104": 11,
+      "TS301": 5,
+      "TS302": 1,
+      "TS303": 1,
+      "TS304": 2,
+      "TS307": 45,
+      "TS401": 1,
+      "TS402": 12,
+      "TS405": 1,
+      "TS502": 5
+    },
+    "celery_tasks": 22,
+    "fix": {
+      "summary": "Moved 7 task(s) to django.tasks in 9 file(s); 15 task(s) need a person.",
+      "files_changed": 9,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "kaleidos-ventures/taiga-back": {
+    "commit": "105f952885cf",
+    "seconds": 10.1,
+    "peak_mb": 92,
+    "findings": 56,
+    "by_severity": {
+      "warning": 2,
+      "info": 48,
+      "blocker": 6
+    },
+    "by_code": {
+      "TS101": 18,
+      "TS103": 2,
+      "TS203": 5,
+      "TS204": 1,
+      "TS301": 14,
+      "TS302": 2,
+      "TS303": 2,
+      "TS307": 9,
+      "TS401": 1,
+      "TS405": 1,
+      "TS501": 1
+    },
+    "celery_tasks": 18,
+    "fix": {
+      "summary": "Moved 14 task(s) to django.tasks in 22 file(s); 4 task(s) need a person.",
+      "files_changed": 22,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "makeplane/plane": {
+    "commit": "e20ae6edc0ac",
+    "seconds": 25.9,
+    "peak_mb": 109,
+    "findings": 333,
+    "by_severity": {
+      "info": 255,
+      "warning": 57,
+      "blocker": 21
+    },
+    "by_code": {
+      "TS101": 47,
+      "TS103": 1,
+      "TS104": 4,
+      "TS105": 2,
+      "TS204": 5,
+      "TS301": 176,
+      "TS302": 2,
+      "TS303": 2,
+      "TS307": 28,
+      "TS401": 1,
+      "TS402": 14,
+      "TS403": 5,
+      "TS405": 1,
+      "TS501": 20,
+      "TS502": 25
+    },
+    "celery_tasks": 47,
+    "fix": {
+      "summary": "Moved 27 task(s) to django.tasks in 72 file(s); 20 task(s) need a person.",
+      "files_changed": 72,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "readthedocs/readthedocs.org": {
+    "commit": "6c0aa69f8082",
+    "seconds": 21.6,
+    "peak_mb": 108,
+    "findings": 313,
+    "by_severity": {
+      "warning": 61,
+      "info": 226,
+      "blocker": 26
+    },
+    "by_code": {
+      "TS101": 50,
+      "TS102": 46,
+      "TS103": 8,
+      "TS104": 6,
+      "TS105": 7,
+      "TS106": 1,
+      "TS107": 1,
+      "TS108": 7,
+      "TS109": 1,
+      "TS205": 1,
+      "TS301": 47,
+      "TS302": 1,
+      "TS304": 3,
+      "TS305": 2,
+      "TS306": 2,
+      "TS307": 129,
+      "TS401": 1
+    },
+    "celery_tasks": 50,
+    "fix": {
+      "summary": "Moved 0 task(s) to django.tasks in 0 file(s); 50 task(s) need a person.",
+      "files_changed": 0,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "mozilla/kitsune": {
+    "commit": "b17e2457a9e6",
+    "seconds": 25.4,
+    "peak_mb": 111,
+    "findings": 354,
+    "by_severity": {
+      "info": 280,
+      "warning": 64,
+      "blocker": 10
+    },
+    "by_code": {
+      "TS101": 78,
+      "TS105": 7,
+      "TS205": 3,
+      "TS301": 66,
+      "TS304": 1,
+      "TS307": 125,
+      "TS308": 10,
+      "TS401": 1,
+      "TS402": 2,
+      "TS403": 1,
+      "TS404": 1,
+      "TS405": 1,
+      "TS501": 11,
+      "TS502": 47
+    },
+    "celery_tasks": 78,
+    "fix": {
+      "summary": "Moved 59 task(s) to django.tasks in 58 file(s); 19 task(s) need a person.",
+      "files_changed": 58,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "pretalx/pretalx": {
+    "commit": "4df507af0960",
+    "seconds": 16.5,
+    "peak_mb": 83,
+    "findings": 148,
+    "by_severity": {
+      "info": 77,
+      "warning": 71
+    },
+    "by_code": {
+      "TS101": 15,
+      "TS103": 4,
+      "TS109": 15,
+      "TS302": 22,
+      "TS303": 1,
+      "TS305": 1,
+      "TS307": 63,
+      "TS308": 2,
+      "TS401": 1,
+      "TS403": 4,
+      "TS405": 1,
+      "TS501": 16,
+      "TS502": 3
+    },
+    "celery_tasks": 15,
+    "fix": {
+      "summary": "Moved 7 task(s) to django.tasks in 16 file(s); 8 task(s) need a person.",
+      "files_changed": 16,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "pretix/pretix": {
+    "commit": "8dcb625506a1",
+    "seconds": 66.1,
+    "peak_mb": 259,
+    "findings": 431,
+    "by_severity": {
+      "info": 144,
+      "warning": 198,
+      "blocker": 89
+    },
+    "by_code": {
+      "TS101": 42,
+      "TS103": 5,
+      "TS104": 47,
+      "TS106": 26,
+      "TS107": 1,
+      "TS108": 37,
+      "TS202": 9,
+      "TS302": 83,
+      "TS303": 2,
+      "TS304": 4,
+      "TS307": 169,
+      "TS401": 1,
+      "TS404": 1,
+      "TS405": 1,
+      "TS501": 3
+    },
+    "celery_tasks": 42,
+    "fix": {
+      "summary": "Moved 4 task(s) to django.tasks in 4 file(s); 38 task(s) need a person.",
+      "files_changed": 4,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "WeblateOrg/weblate": {
+    "commit": "e61cf592ac03",
+    "seconds": 191.3,
+    "peak_mb": 392,
+    "findings": 1224,
+    "by_severity": {
+      "info": 779,
+      "blocker": 113,
+      "warning": 332
+    },
+    "by_code": {
+      "TS101": 129,
+      "TS103": 8,
+      "TS104": 53,
+      "TS105": 4,
+      "TS106": 125,
+      "TS107": 4,
+      "TS109": 4,
+      "TS203": 1,
+      "TS204": 2,
+      "TS301": 63,
+      "TS302": 12,
+      "TS303": 2,
+      "TS305": 7,
+      "TS307": 467,
+      "TS401": 1,
+      "TS402": 52,
+      "TS403": 11,
+      "TS404": 2,
+      "TS501": 104,
+      "TS502": 172,
+      "TS503": 1
+    },
+    "celery_tasks": 129,
+    "fix": {
+      "summary": "Moved 22 task(s) to django.tasks in 27 file(s); 107 task(s) need a person.",
+      "files_changed": 27,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "mozilla/addons-server": {
+    "commit": "9274e9453490",
+    "seconds": 70.5,
+    "peak_mb": 182,
+    "findings": 613,
+    "by_severity": {
+      "warning": 102,
+      "info": 424,
+      "blocker": 87
+    },
+    "by_code": {
+      "TS101": 95,
+      "TS103": 3,
+      "TS104": 22,
+      "TS105": 5,
+      "TS106": 10,
+      "TS107": 2,
+      "TS108": 1,
+      "TS203": 1,
+      "TS205": 1,
+      "TS301": 107,
+      "TS302": 7,
+      "TS303": 5,
+      "TS304": 56,
+      "TS307": 215,
+      "TS401": 1,
+      "TS403": 3,
+      "TS404": 1,
+      "TS405": 1,
+      "TS501": 7,
+      "TS502": 70
+    },
+    "celery_tasks": 95,
+    "fix": {
+      "summary": "Moved 49 task(s) to django.tasks in 48 file(s); 46 task(s) need a person.",
+      "files_changed": 48,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "saleor/saleor": {
+    "commit": "30e96205b5ec",
+    "seconds": 77.0,
+    "peak_mb": 152,
+    "findings": 1030,
+    "by_severity": {
+      "info": 407,
+      "blocker": 52,
+      "warning": 571
+    },
+    "by_code": {
+      "TS101": 89,
+      "TS102": 21,
+      "TS103": 14,
+      "TS104": 24,
+      "TS105": 5,
+      "TS106": 22,
+      "TS108": 4,
+      "TS109": 3,
+      "TS207": 1,
+      "TS301": 73,
+      "TS302": 15,
+      "TS304": 3,
+      "TS307": 298,
+      "TS401": 1,
+      "TS402": 21,
+      "TS403": 4,
+      "TS405": 1,
+      "TS501": 20,
+      "TS502": 411
+    },
+    "celery_tasks": 89,
+    "fix": {
+      "summary": "Moved 19 task(s) to django.tasks in 34 file(s); 70 task(s) need a person.",
+      "files_changed": 34,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "openedx/edx-platform": {
+    "commit": "30670604b22d",
+    "seconds": 62.4,
+    "peak_mb": 176,
+    "findings": 873,
+    "by_severity": {
+      "info": 522,
+      "warning": 202,
+      "blocker": 149
+    },
+    "by_code": {
+      "TS101": 125,
+      "TS103": 22,
+      "TS104": 74,
+      "TS105": 6,
+      "TS106": 19,
+      "TS107": 1,
+      "TS108": 61,
+      "TS109": 7,
+      "TS202": 4,
+      "TS207": 1,
+      "TS301": 142,
+      "TS302": 77,
+      "TS303": 13,
+      "TS304": 3,
+      "TS305": 65,
+      "TS306": 1,
+      "TS307": 166,
+      "TS308": 5,
+      "TS401": 1,
+      "TS402": 1,
+      "TS403": 2,
+      "TS404": 2,
+      "TS405": 3,
+      "TS501": 6,
+      "TS502": 66
+    },
+    "celery_tasks": 125,
+    "fix": {
+      "summary": "Moved 0 task(s) to django.tasks in 0 file(s); 125 task(s) need a person.",
+      "files_changed": 0,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "getsentry/sentry": {
+    "commit": "448f17c53d6c",
+    "seconds": 32.0,
+    "peak_mb": 161,
+    "findings": 0,
+    "by_severity": {},
+    "by_code": {},
+    "celery_tasks": 0,
+    "fix": {
+      "summary": "Moved 0 task(s) to django.tasks in 0 file(s); 0 task(s) need a person.",
+      "files_changed": 0,
+      "files_not_parsing": [],
+      "second_run_changes": 0
+    }
+  },
+  "PostHog/posthog": {
+    "commit": "91bf421c3992",
+    "seconds": 611.2,
+    "peak_mb": 747,
+    "findings": 4641,
+    "by_severity": {
+      "blocker": 909,
+      "info": 2293,
+      "warning": 1439
+    },
+    "by_code": {
+      "TS101": 525,
+      "TS102": 187,
+      "TS103": 57,
+      "TS104": 505,
+      "TS105": 198,
+      "TS106": 534,
+      "TS108": 16,
+      "TS109": 131,
+      "TS202": 3,
+      "TS204": 1,
+      "TS207": 5,
+      "TS301": 327,
+      "TS302": 79,
+      "TS303": 41,
+      "TS304": 94,
+      "TS306": 9,
+      "TS307": 1011,
+      "TS308": 59,
+      "TS401": 1,
+      "TS402": 84,
+      "TS403": 17,
+      "TS405": 2,
+      "TS501": 53,
+      "TS502": 702
+    },
+    "celery_tasks": 525
+  }
+}

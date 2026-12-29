@@ -115,7 +115,7 @@ def _check(project: Path) -> dict[str, object]:
 def _fix(project: Path) -> dict[str, object]:
     with tempfile.TemporaryDirectory() as tmp:
         copy = Path(tmp) / project.name
-        shutil.copytree(project, copy, ignore=shutil.ignore_patterns(".git", "node_modules"))
+        shutil.copytree(project, copy, symlinks=True, ignore=shutil.ignore_patterns(".git", "node_modules"))
         before = {p: p.read_bytes() for p in copy.rglob("*.py")}
         proc = _taskshift("fix", str(copy), "--no-config")
         changed = [p for p, data in before.items() if p.exists() and p.read_bytes() != data]
@@ -136,8 +136,11 @@ def _fix(project: Path) -> dict[str, object]:
 
 
 def run(directory: Path, out: Path) -> None:
-    results = {}
+    # Resume: projects already in the output file are kept.
+    results = json.loads(out.read_text(encoding="utf-8")) if out.exists() else {}
     for repo, commit in CORPUS:
+        if repo in results:
+            continue
         project = directory / name(repo)
         if not project.exists():
             print(f"skip {repo}: not cloned", file=sys.stderr)
